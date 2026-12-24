@@ -15,25 +15,18 @@ import {
   Info,
   Sparkles,
 } from 'lucide-react';
+import { Card, CardContent, Badge, Button, EmptyState, ProgressBar, StatCard } from '@/components/ui';
 import {
-  Card,
-  CardContent,
-  Badge,
-  Button,
-  EmptyState,
-  ProgressBar,
-  StatCard,
-} from '@/components/ui';
-import { useCurrentUser, useFoodListings, useRescueRequests, useMounted } from '@/lib/hooks';
-import { getOrganization, getRecipientOrgs } from '@/lib/store';
+  useCurrentUser,
+  useFoodListings,
+  useRescueRequests,
+  useOrganizations,
+  useMounted,
+} from '@/lib/hooks';
+import { getOrganization } from '@/lib/store';
 import { rankListingsByUrgency } from '@/lib/urgency-engine';
-import { matchRecipients } from '@/lib/matching-engine';
-import {
-  formatTimeRemaining,
-  categoryLabel,
-  storageLabel,
-  statusLabel,
-} from '@/lib/utils';
+import { bestRecipient } from '@/lib/matching-engine';
+import { formatTimeRemaining, categoryLabel, storageLabel, statusLabel } from '@/lib/utils';
 import type { AIPriorityExplanation, DecisionRoomItem } from '@/lib/types';
 import { generatePriorityExplanation } from '@/lib/ai-service';
 
@@ -44,7 +37,12 @@ export default function DecisionRoomPage() {
   const mounted = useMounted();
   const [priorityExplanation, setPriorityExplanation] = useState<AIPriorityExplanation | null>(null);
 
-  const recipientOrgs = useMemo(() => getRecipientOrgs(), []);
+  const organizations = useOrganizations();
+  const recipientOrgs = useMemo(
+    () =>
+      organizations.filter((o) => o.isVerified && ['ngo', 'community_kitchen', 'food_bank'].includes(o.type)),
+    [organizations]
+  );
 
   const decisionItems: DecisionRoomItem[] = useMemo(() => {
     const activeListings = allListings.filter(
@@ -53,15 +51,18 @@ export default function DecisionRoomPage() {
 
     const ranked = rankListingsByUrgency(activeListings);
 
+    const activeRescues = new Map<string, (typeof rescues)[number]>();
+    for (const rescue of rescues) {
+      if (!['cancelled', 'delivered'].includes(rescue.status) && !activeRescues.has(rescue.listingId)) {
+        activeRescues.set(rescue.listingId, rescue);
+      }
+    }
     return ranked
       .filter((item) => item.urgency.isEligible)
       .slice(0, 10)
       .map(({ listing, urgency }) => {
-        const matches = matchRecipients(listing, recipientOrgs);
-        const topMatch = matches.length > 0 ? matches[0] : null;
-        const currentRescue = rescues.find(
-          (r) => r.listingId === listing.id && r.status !== 'cancelled' && r.status !== 'delivered'
-        ) || null;
+        const topMatch = bestRecipient(listing, recipientOrgs);
+        const currentRescue = activeRescues.get(listing.id) ?? null;
         const donorOrg = getOrganization(listing.organizationId);
 
         return { listing, urgency, topMatch, currentRescue, donorOrg };
@@ -69,7 +70,7 @@ export default function DecisionRoomPage() {
   }, [allListings, rescues, recipientOrgs]);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     generatePriorityExplanation(
       decisionItems.map(({ listing, urgency }) => ({
@@ -77,27 +78,28 @@ export default function DecisionRoomPage() {
         urgencyScore: urgency.score,
         reasons: urgency.reasons,
         timeRemaining: urgency.timeRemainingMinutes,
-      }))
+      })),
+      controller.signal
     )
       .then((result) => {
-        if (!cancelled) setPriorityExplanation(result);
+        if (!controller.signal.aborted) setPriorityExplanation(result);
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setPriorityExplanation({
             summary: 'Rescue priorities are available using deterministic rules.',
-            details: 'AI explanations are temporarily unavailable. Urgency rankings and recipient matching continue to use deterministic rules.',
+            details:
+              'AI explanations are temporarily unavailable. Urgency rankings and recipient matching continue to use deterministic rules.',
             generatedAt: new Date().toISOString(),
             isAIGenerated: false,
           });
         }
-      })
+      });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [decisionItems]);
-
 
   if (!mounted || !user) return null;
 
@@ -133,16 +135,8 @@ export default function DecisionRoomPage() {
           icon={<AlertTriangle className="w-5 h-5" />}
           className={criticalCount > 0 ? 'border-red-200 bg-red-50/50' : ''}
         />
-        <StatCard
-          label="High Urgency"
-          value={highCount}
-          icon={<Clock className="w-5 h-5" />}
-        />
-        <StatCard
-          label="Good Matches"
-          value={matchedCount}
-          icon={<Target className="w-5 h-5" />}
-        />
+        <StatCard label="High Urgency" value={highCount} icon={<Clock className="w-5 h-5" />} />
+        <StatCard label="Good Matches" value={matchedCount} icon={<Target className="w-5 h-5" />} />
       </div>
 
       {/* AI-assisted decision support; eligibility and urgency stay deterministic */}
@@ -161,7 +155,8 @@ export default function DecisionRoomPage() {
               <p className="text-xs text-forest-700 font-medium">
                 {!priorityExplanation
                   ? 'Preparing a concise rescue briefing…'
-                  : priorityExplanation?.summary ?? 'Rescue priorities are ranked using deterministic rules.'}
+                  : (priorityExplanation?.summary ??
+                    'Rescue priorities are ranked using deterministic rules.')}
               </p>
               {priorityExplanation?.details && (
                 <p className="text-xs text-forest-600 mt-2 whitespace-pre-line">
@@ -193,7 +188,12 @@ export default function DecisionRoomPage() {
       ) : (
         <div className="space-y-4">
           {decisionItems.map((item, index) => (
-            <DecisionCard key={item.listing.id} item={item} rank={index + 1} />
+            <DecisionCard
+              canClaim={user.role === 'recipient'}
+              key={item.listing.id}
+              item={item}
+              rank={index + 1}
+            />
           ))}
         </div>
       )}
@@ -201,7 +201,7 @@ export default function DecisionRoomPage() {
   );
 }
 
-function DecisionCard({ item, rank }: { item: DecisionRoomItem; rank: number }) {
+function DecisionCard({ item, rank, canClaim }: { item: DecisionRoomItem; rank: number; canClaim: boolean }) {
   const { listing, urgency, topMatch, currentRescue, donorOrg } = item;
 
   const urgencyBg: Record<string, string> = {
@@ -264,7 +264,9 @@ function DecisionCard({ item, rank }: { item: DecisionRoomItem; rank: number }) 
             {/* Urgency reasons */}
             <div className="space-y-1 mb-3">
               {urgency.reasons.slice(0, 3).map((reason, i) => (
-                <p key={i} className="text-xs text-text-secondary">{reason}</p>
+                <p key={i} className="text-xs text-text-secondary">
+                  {reason}
+                </p>
               ))}
             </div>
 
@@ -302,7 +304,9 @@ function DecisionCard({ item, rank }: { item: DecisionRoomItem; rank: number }) 
             ) : (
               <div className="p-3 bg-amber-50 border border-amber-200 rounded-[var(--radius-md)]">
                 <p className="text-xs text-amber-700 font-medium">No strong recipient match found.</p>
-                <p className="text-xs text-amber-600 mt-1">Consider broadening the search area or contacting recipients directly.</p>
+                <p className="text-xs text-amber-600 mt-1">
+                  Consider broadening the search area or contacting recipients directly.
+                </p>
               </div>
             )}
 
@@ -316,12 +320,14 @@ function DecisionCard({ item, rank }: { item: DecisionRoomItem; rank: number }) 
                   </Button>
                 </Link>
               ) : (
-                <Link href="/dashboard/opportunities" className="w-full">
-                  <Button size="sm" className="w-full">
-                    Coordinate Rescue
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Button>
-                </Link>
+                canClaim && (
+                  <Link href="/dashboard/opportunities" className="w-full">
+                    <Button size="sm" className="w-full">
+                      Coordinate Rescue
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Button>
+                  </Link>
+                )
               )}
             </div>
           </div>

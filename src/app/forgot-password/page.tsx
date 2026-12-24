@@ -23,22 +23,21 @@ export default function ForgotPasswordPage() {
     }
 
     setLoading(true);
-    const supabase = createClient();
-
     try {
+      const supabase = createClient();
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
         redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
       });
 
       if (resetError) {
-        setError(resetError.message);
+        setError('Unable to send a reset link. Try again later.');
         setLoading(false);
         return;
       }
 
       setSubmitted(true);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to send password reset link');
+    } catch {
+      setError('Account service unavailable. Please try again later.');
     } finally {
       setLoading(false);
     }
@@ -47,7 +46,10 @@ export default function ForgotPasswordPage() {
   return (
     <div className="min-h-screen bg-bg flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
-        <Link href="/login" className="inline-flex items-center gap-1.5 text-sm text-text-secondary hover:text-forest-600 transition-colors mb-6 mx-auto block w-fit">
+        <Link
+          href="/login"
+          className="inline-flex items-center gap-1.5 text-sm text-text-secondary hover:text-forest-600 transition-colors mb-6 mx-auto block w-fit"
+        >
           <ArrowLeft className="w-4 h-4" />
           Back to login
         </Link>
@@ -60,9 +62,7 @@ export default function ForgotPasswordPage() {
             <span className="text-lime-500 text-xs font-semibold">AI</span>
           </span>
         </Link>
-        <h2 className="text-center text-2xl font-bold tracking-tight text-text">
-          Reset your password
-        </h2>
+        <h2 className="text-center text-2xl font-bold tracking-tight text-text">Reset your password</h2>
         <p className="mt-2 text-center text-sm text-text-secondary">
           Enter your registered email and we&apos;ll send you instructions to reset your password.
         </p>
@@ -77,8 +77,8 @@ export default function ForgotPasswordPage() {
               </div>
               <h3 className="text-lg font-semibold text-text">Check your inbox</h3>
               <p className="text-sm text-text-secondary">
-                We sent a secure password reset link to <strong className="text-text">{email}</strong>.
-                Please click the link in the email to set a new password.
+                We sent a secure password reset link to <strong className="text-text">{email}</strong>. Please
+                click the link in the email to set a new password.
               </p>
               <div className="pt-4">
                 <Link href="/login">

@@ -14,7 +14,7 @@ export function calculateUrgency(listing: FoodListing): UrgencyScore {
   const reasons: string[] = [];
 
   // ── Safety gate: expired or past safe pickup ──
-  if (timeToExpiry <= 0) {
+  if (!Number.isFinite(timeToExpiry) || timeToExpiry <= 0) {
     return {
       listingId: listing.id,
       score: 0,
@@ -26,7 +26,7 @@ export function calculateUrgency(listing: FoodListing): UrgencyScore {
     };
   }
 
-  if (timeToPickupDeadline <= 0) {
+  if (!Number.isFinite(timeToPickupDeadline) || timeToPickupDeadline <= 0) {
     return {
       listingId: listing.id,
       score: 0,
@@ -38,7 +38,7 @@ export function calculateUrgency(listing: FoodListing): UrgencyScore {
     };
   }
 
-  if (listing.status === 'expired' || listing.status === 'cancelled' || listing.status === 'fully_claimed') {
+  if (!['posted', 'partially_claimed'].includes(listing.status) || !(listing.availableQuantity > 0)) {
     return {
       listingId: listing.id,
       score: 0,

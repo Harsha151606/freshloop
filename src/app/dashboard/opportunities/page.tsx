@@ -1,5 +1,7 @@
 'use client';
 
+import { PagedList } from '@/components/paged-list';
+
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -12,25 +14,14 @@ import {
   ArrowRight,
   Filter,
 } from 'lucide-react';
-import {
-  Card,
-  CardContent,
-  Badge,
-  Button,
-  Dialog,
-  EmptyState,
-  Select,
-} from '@/components/ui';
+import { Card, CardContent, Badge, Button, Dialog, EmptyState, Select } from '@/components/ui';
 import { useCurrentUser, useFoodListings, useRescueRequests, useMounted } from '@/lib/hooks';
-import { getOrganization, createRescueRequest } from '@/lib/store';
+import { getOrganization } from '@/lib/store';
+import { claimListing, useOperation } from '@/lib/operations';
+import { categories } from '@/lib/ai-service';
 import { calculateUrgency } from '@/lib/urgency-engine';
-import { matchRecipients } from '@/lib/matching-engine';
-import {
-  formatTimeRemaining,
-  categoryLabel,
-  storageLabel,
-  minutesFromNow,
-} from '@/lib/utils';
+import { scoreRecipient } from '@/lib/matching-engine';
+import { formatTimeRemaining, categoryLabel, storageLabel, minutesFromNow } from '@/lib/utils';
 import type { FoodListing } from '@/lib/types';
 
 export default function OpportunitiesPage() {
@@ -38,6 +29,7 @@ export default function OpportunitiesPage() {
   const allListings = useFoodListings();
   const rescues = useRescueRequests();
   const mounted = useMounted();
+  const operation = useOperation();
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [acceptDialog, setAcceptDialog] = useState<{
     listing: FoodListing;
@@ -51,54 +43,74 @@ export default function OpportunitiesPage() {
   const opportunities = useMemo(() => {
     return allListings
       .filter((l) => l.status === 'posted' || l.status === 'partially_claimed')
+      .filter((l) => categoryFilter === 'all' || l.category === categoryFilter)
       .map((listing) => {
         const urgency = calculateUrgency(listing);
-        const matches = recipientOrg
-          ? matchRecipients(listing, [recipientOrg])
-          : [];
-        const myMatch = matches[0];
+        const myMatch = recipientOrg ? scoreRecipient(listing, recipientOrg) : undefined;
         return { listing, urgency, match: myMatch };
       })
       .filter((item) => item.urgency.isEligible)
-      .filter((item) => categoryFilter === 'all' || item.listing.category === categoryFilter)
       .sort((a, b) => b.urgency.score - a.urgency.score);
   }, [allListings, recipientOrg, categoryFilter]);
 
+  const myClaims = useMemo(
+    () =>
+      new Map(
+        rescues
+          .filter((r) => r.recipientId === user?.id && !['cancelled', 'delivered'].includes(r.status))
+          .map((r) => [r.listingId, r])
+      ),
+    [rescues, user]
+  );
+
   if (!mounted || !user) return null;
 
-  const handleAccept = () => {
+  const handleAccept = async () => {
     if (!acceptDialog || !user) return;
     setAcceptError('');
+    operation.clearError();
 
     const qty = parseFloat(acceptDialog.quantity);
-    if (isNaN(qty) || qty <= 0) {
+    if (!Number.isFinite(qty) || qty <= 0 || Number(qty.toFixed(2)) !== qty) {
       setAcceptError('Enter a valid quantity.');
       return;
     }
     if (qty > acceptDialog.listing.availableQuantity) {
-      setAcceptError(`Only ${acceptDialog.listing.availableQuantity} ${acceptDialog.listing.unit} available.`);
+      setAcceptError(
+        `Only ${acceptDialog.listing.availableQuantity} ${acceptDialog.listing.unit} available.`
+      );
+      return;
+    }
+
+    if (
+      recipientOrg &&
+      !user.isDemo &&
+      acceptDialog.listing.unit === 'kg' &&
+      qty > recipientOrg.maxCapacityKg
+    ) {
+      setAcceptError('Your verified capacity is ' + recipientOrg.maxCapacityKg + ' kg.');
       return;
     }
 
     const match = recipientOrg
-      ? matchRecipients(acceptDialog.listing, [recipientOrg])[0]
+      ? scoreRecipient({ ...acceptDialog.listing, availableQuantity: qty }, recipientOrg)
       : null;
 
-    const result = createRescueRequest({
-      listingId: acceptDialog.listing.id,
-      recipientId: user.id,
-      recipientOrgId: user.organizationId,
-      quantity: qty,
-      matchScore: match?.score ?? 0,
-      matchExplanation: match?.explanation ?? 'Direct rescue request.',
-    });
+    const saved = await operation.run(() =>
+      claimListing({
+        listingId: acceptDialog.listing.id,
+        recipientId: user.id,
+        recipientOrgId: user.organizationId,
+        quantity: qty,
+        matchScore: match?.score ?? 0,
+        matchExplanation: match?.explanation ?? 'Direct rescue request.',
+      })
+    );
+    if (!saved) return;
 
-    if ('error' in result) {
-      setAcceptError(result.error);
-      return;
-    }
-
-    setAcceptSuccess(`Successfully accepted ${qty} ${acceptDialog.listing.unit} of ${acceptDialog.listing.foodName}!`);
+    setAcceptSuccess(
+      `Successfully accepted ${qty} ${acceptDialog.listing.unit} of ${acceptDialog.listing.foodName}!`
+    );
     setTimeout(() => {
       setAcceptDialog(null);
       setAcceptSuccess('');
@@ -119,7 +131,7 @@ export default function OpportunitiesPage() {
           <Select
             options={[
               { value: 'all', label: 'All Categories' },
-              ...['prepared_meals', 'bakery', 'dairy', 'produce', 'packaged', 'beverages', 'frozen'].map((c) => ({
+              ...categories.map((c) => ({
                 value: c,
                 label: categoryLabel(c),
               })),
@@ -131,6 +143,11 @@ export default function OpportunitiesPage() {
         </div>
       </div>
 
+      {!user.isDemo && !recipientOrg?.isVerified && (
+        <p role="status" className="text-sm text-amber-800">
+          A verified recipient organization is required to accept food.
+        </p>
+      )}
       {opportunities.length === 0 ? (
         <Card>
           <CardContent>
@@ -147,115 +164,120 @@ export default function OpportunitiesPage() {
         </Card>
       ) : (
         <div className="space-y-4">
-          {opportunities.map(({ listing, urgency, match }) => {
-            const donorOrg = getOrganization(listing.organizationId);
-            const existingRescue = rescues.find(
-              (r) =>
-                r.listingId === listing.id &&
-                r.recipientId === user.id &&
-                r.status !== 'cancelled' &&
-                r.status !== 'delivered'
-            );
+          <PagedList key={categoryFilter} items={opportunities} size={12} label="Opportunity pages">
+            {(rows) =>
+              rows.map(({ listing, urgency, match }) => {
+                const donorOrg = getOrganization(listing.organizationId);
+                const existingRescue = myClaims.get(listing.id);
 
-            return (
-              <Card key={listing.id} hover>
-                <CardContent className="p-5">
-                  <div className="flex flex-col sm:flex-row sm:items-start gap-4">
-                    {/* Info */}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-base font-semibold text-text">{listing.foodName}</h3>
-                        <Badge
-                          variant={
-                            urgency.level === 'critical'
-                              ? 'urgent'
-                              : urgency.level === 'high'
-                                ? 'warning'
-                                : 'secondary'
-                          }
-                        >
-                          {urgency.level === 'critical' && <AlertTriangle className="w-3 h-3" />}
-                          {urgency.level}
-                        </Badge>
-                      </div>
-
-                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
-                        <span className="flex items-center gap-1">
-                          <Package className="w-3.5 h-3.5" />
-                          {listing.availableQuantity} {listing.unit} available
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5" />
-                          {formatTimeRemaining(urgency.timeRemainingMinutes)}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5" />
-                          {listing.pickupArea}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Thermometer className="w-3.5 h-3.5" />
-                          {storageLabel(listing.storageRequirement)}
-                        </span>
-                      </div>
-
-                      {listing.description && (
-                        <p className="mt-2 text-sm text-text-secondary line-clamp-2">{listing.description}</p>
-                      )}
-
-                      {donorOrg && (
-                        <p className="mt-2 text-xs text-text-muted">
-                          From: {donorOrg.name} ({donorOrg.area})
-                        </p>
-                      )}
-
-                      {listing.allergens.length > 0 && (
-                        <div className="mt-2 flex gap-1 flex-wrap">
-                          {listing.allergens.map((a) => (
-                            <Badge key={a} variant="outline" className="text-[10px]">
-                              {a}
+                return (
+                  <Card key={listing.id} hover>
+                    <CardContent className="p-5">
+                      <div className="flex flex-col sm:flex-row sm:items-start gap-4">
+                        {/* Info */}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="text-base font-semibold text-text">{listing.foodName}</h3>
+                            <Badge
+                              variant={
+                                urgency.level === 'critical'
+                                  ? 'urgent'
+                                  : urgency.level === 'high'
+                                    ? 'warning'
+                                    : 'secondary'
+                              }
+                            >
+                              {urgency.level === 'critical' && <AlertTriangle className="w-3 h-3" />}
+                              {urgency.level}
                             </Badge>
-                          ))}
-                        </div>
-                      )}
+                          </div>
 
-                      {/* Match explanation */}
-                      {match && (
-                        <div className="mt-3 p-2.5 bg-forest-50 border border-forest-200 rounded-[var(--radius-sm)] text-xs text-forest-700">
-                          <span className="font-medium">Match ({match.score}%):</span>{' '}
-                          {match.explanation}
-                        </div>
-                      )}
-                    </div>
+                          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
+                            <span className="flex items-center gap-1">
+                              <Package className="w-3.5 h-3.5" />
+                              {listing.availableQuantity} {listing.unit} available
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Clock className="w-3.5 h-3.5" />
+                              {formatTimeRemaining(urgency.timeRemainingMinutes)}
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <MapPin className="w-3.5 h-3.5" />
+                              {listing.pickupArea}
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Thermometer className="w-3.5 h-3.5" />
+                              {storageLabel(listing.storageRequirement)}
+                            </span>
+                          </div>
 
-                    {/* Actions */}
-                    <div className="shrink-0 flex flex-col items-end gap-2">
-                      {existingRescue ? (
-                        <Link href={`/dashboard/rescue/${existingRescue.id}`}>
-                          <Button variant="secondary" size="sm">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            View Rescue
-                          </Button>
-                        </Link>
-                      ) : (
-                        <Button
-                          size="sm"
-                          onClick={() =>
-                            setAcceptDialog({
-                              listing,
-                              quantity: String(listing.availableQuantity),
-                            })
-                          }
-                        >
-                          Accept Rescue
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
+                          {listing.description && (
+                            <p className="mt-2 text-sm text-text-secondary line-clamp-2">
+                              {listing.description}
+                            </p>
+                          )}
+
+                          {donorOrg && (
+                            <p className="mt-2 text-xs text-text-muted">
+                              From: {donorOrg.name} ({donorOrg.area})
+                            </p>
+                          )}
+
+                          {listing.allergens.length > 0 && (
+                            <div className="mt-2 flex gap-1 flex-wrap">
+                              {listing.allergens.map((a) => (
+                                <Badge key={a} variant="outline" className="text-[10px]">
+                                  {a}
+                                </Badge>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Match explanation */}
+                          {match && (
+                            <div className="mt-3 p-2.5 bg-forest-50 border border-forest-200 rounded-[var(--radius-sm)] text-xs text-forest-700">
+                              <span className="font-medium">Match ({match.score}%):</span> {match.explanation}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Actions */}
+                        <div className="shrink-0 flex flex-col items-end gap-2">
+                          {existingRescue ? (
+                            <Link href={`/dashboard/rescue/${existingRescue.id}`}>
+                              <Button variant="secondary" size="sm">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                View Rescue
+                              </Button>
+                            </Link>
+                          ) : (
+                            <Button
+                              size="sm"
+                              disabled={
+                                !user.isDemo &&
+                                (!recipientOrg?.isVerified ||
+                                  (listing.storageRequirement !== 'ambient' &&
+                                    !recipientOrg.storageCapabilities.includes(listing.storageRequirement)))
+                              }
+                              onClick={() =>
+                                setAcceptDialog({
+                                  listing,
+                                  quantity: String(listing.availableQuantity),
+                                })
+                              }
+                            >
+                              Accept Rescue
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })
+            }
+          </PagedList>
         </div>
       )}
 
@@ -265,6 +287,7 @@ export default function OpportunitiesPage() {
         onClose={() => {
           setAcceptDialog(null);
           setAcceptError('');
+          operation.clearError();
           setAcceptSuccess('');
         }}
         title="Accept Rescue"
@@ -274,7 +297,9 @@ export default function OpportunitiesPage() {
               <Button variant="outline" onClick={() => setAcceptDialog(null)}>
                 Cancel
               </Button>
-              <Button onClick={handleAccept}>Confirm Acceptance</Button>
+              <Button onClick={handleAccept} disabled={operation.pending || Boolean(acceptSuccess)}>
+                Confirm Acceptance
+              </Button>
             </>
           )
         }
@@ -300,12 +325,12 @@ export default function OpportunitiesPage() {
               </label>
               <input
                 type="number"
-                min="0.1"
-                step="0.1"
+                min="0.01"
+                step="0.01"
                 max={acceptDialog.listing.availableQuantity}
                 value={acceptDialog.quantity}
                 onChange={(e) =>
-                  setAcceptDialog((prev) => prev ? { ...prev, quantity: e.target.value } : null)
+                  setAcceptDialog((prev) => (prev ? { ...prev, quantity: e.target.value } : null))
                 }
                 className="flex h-10 w-full rounded-[var(--radius-md)] border border-border bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-forest-400 focus:border-forest-400"
               />
@@ -313,10 +338,10 @@ export default function OpportunitiesPage() {
                 Max: {acceptDialog.listing.availableQuantity} {acceptDialog.listing.unit}
               </p>
             </div>
-            {acceptError && (
+            {(operation.error || acceptError) && (
               <div className="flex gap-2 p-3 bg-red-50 border border-red-200 rounded-[var(--radius-md)]">
                 <AlertTriangle className="w-4 h-4 text-red-500 shrink-0" />
-                <p className="text-xs text-red-700">{acceptError}</p>
+                <p className="text-xs text-red-700">{acceptError || operation.error}</p>
               </div>
             )}
           </div>

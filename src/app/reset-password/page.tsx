@@ -33,15 +33,14 @@ export default function ResetPasswordPage() {
     }
 
     setLoading(true);
-    const supabase = createClient();
-
     try {
+      const supabase = createClient();
       const { error: updateError } = await supabase.auth.updateUser({
         password,
       });
 
       if (updateError) {
-        setError(updateError.message);
+        setError('Password update failed. Request a new reset link and try again.');
         setLoading(false);
         return;
       }
@@ -50,8 +49,8 @@ export default function ResetPasswordPage() {
       setTimeout(() => {
         router.push('/dashboard');
       }, 2000);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to update password');
+    } catch {
+      setError('Account service unavailable. Please try again later.');
       setLoading(false);
     }
   };
@@ -68,9 +67,7 @@ export default function ResetPasswordPage() {
             <span className="text-lime-500 text-xs font-semibold">AI</span>
           </span>
         </Link>
-        <h2 className="text-center text-2xl font-bold tracking-tight text-text">
-          Set new password
-        </h2>
+        <h2 className="text-center text-2xl font-bold tracking-tight text-text">Set new password</h2>
         <p className="mt-2 text-center text-sm text-text-secondary">
           Enter your new password below to secure your account.
         </p>

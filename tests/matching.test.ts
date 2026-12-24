@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { matchRecipients } from '../src/lib/matching-engine';
+import { matchRecipients, bestRecipient } from '../src/lib/matching-engine';
 import type { FoodListing, Organization } from '../src/lib/types';
 
 const mockListing: FoodListing = {
@@ -104,4 +104,9 @@ test('matching: capacity overflow check marks recipient ineligible if batch exce
   const matches = matchRecipients(giantListing, [mockRecipients[0]]);
   assert.strictEqual(matches[0].isEligible, false);
   assert.ok(matches[0].ineligibilityReason?.includes('exceeds recipient max capacity'));
+});
+
+test('the linear selection matches full rankings and omits ineligible recipients', () => {
+  assert.deepEqual(bestRecipient(mockListing,mockRecipients),matchRecipients(mockListing,mockRecipients)[0]);
+  assert.equal(bestRecipient(mockListing,mockRecipients.filter(o => !o.isVerified)),null);
 });

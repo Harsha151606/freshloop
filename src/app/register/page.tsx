@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+
 import {
   Leaf,
   Eye,
@@ -19,12 +19,9 @@ import { Button, Input, Card } from '@/components/ui';
 import { createClient } from '@/utils/supabase/client';
 import { validateRegistration } from '@/lib/auth-validation';
 import type { UserRole } from '@/lib/types';
-import { useAuth } from '@/lib/auth-context';
+import { demoEnabled } from '@/utils/supabase/config';
 
 export default function RegisterPage() {
-  const router = useRouter();
-  const { refreshUser } = useAuth();
-
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -69,9 +66,8 @@ export default function RegisterPage() {
     setFormErrors({});
     setLoading(true);
 
-    const supabase = createClient();
-
     try {
+      const supabase = createClient();
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
@@ -89,7 +85,7 @@ export default function RegisterPage() {
       if (error) {
         const message = error.message.toLowerCase();
         if (message.includes('already registered') || message.includes('already been registered')) {
-          setGeneralError('This email address is already registered. Please log in instead.');
+          setRegisteredEmail(email.trim());
         } else if (
           message.includes('email') &&
           (message.includes('send') ||
@@ -100,7 +96,7 @@ export default function RegisterPage() {
         ) {
           setEmailDeliveryBlocked(true);
           setGeneralError(
-            'We could not send the verification email. Email delivery is temporarily unavailable because the sender is not fully configured. Your account has not been confirmed; use Demo Mode to explore FreshLoop while this is fixed.'
+            'We could not send the verification email. Email delivery is temporarily unavailable because the sender is not fully configured. Please try again later.'
           );
         } else {
           setGeneralError('We could not create your account. Please check your details and try again.');
@@ -111,13 +107,12 @@ export default function RegisterPage() {
 
       // Check if session was created automatically (auto-confirm enabled) or confirmation needed
       if (data.session) {
-        await refreshUser();
-        router.push('/dashboard');
+        window.location.replace('/dashboard');
       } else {
         setRegisteredEmail(email.trim());
       }
-    } catch (err: unknown) {
-      setGeneralError(err instanceof Error ? err.message : 'Registration failed. Please try again.');
+    } catch {
+      setGeneralError('Account service unavailable. Please try again later.');
     } finally {
       setLoading(false);
     }
@@ -133,8 +128,8 @@ export default function RegisterPage() {
             </div>
             <h2 className="text-xl font-bold text-text mb-2">Check your email</h2>
             <p className="text-sm text-text-secondary mb-6">
-              We sent a verification link to <strong className="text-text">{registeredEmail}</strong>.
-              Click the link to verify your account and activate your organization profile.
+              We sent a verification link to <strong className="text-text">{registeredEmail}</strong>. Click
+              the link to verify your account and activate your organization profile.
             </p>
             <div className="space-y-3">
               <Link href="/login">
@@ -142,11 +137,13 @@ export default function RegisterPage() {
                   Go to Login
                 </Button>
               </Link>
-              <Link href="/demo">
-                <Button variant="ghost" className="w-full text-xs text-text-muted">
-                  Or explore Demo Mode meanwhile
-                </Button>
-              </Link>
+              {demoEnabled && (
+                <Link href="/demo">
+                  <Button variant="ghost" className="w-full text-xs text-text-muted">
+                    Or explore Demo Mode meanwhile
+                  </Button>
+                </Link>
+              )}
             </div>
           </Card>
         </div>
@@ -166,12 +163,13 @@ export default function RegisterPage() {
             <span className="text-lime-500 text-xs font-semibold">AI</span>
           </span>
         </Link>
-        <h2 className="text-center text-2xl font-bold tracking-tight text-text">
-          Create an Account
-        </h2>
+        <h2 className="text-center text-2xl font-bold tracking-tight text-text">Create an Account</h2>
         <p className="mt-2 text-center text-sm text-text-secondary">
           Join FreshLoop to rescue surplus food and empower your community.{' '}
-          <Link href="/login" className="font-medium text-forest-600 hover:text-forest-700 underline underline-offset-2">
+          <Link
+            href="/login"
+            className="font-medium text-forest-600 hover:text-forest-700 underline underline-offset-2"
+          >
             Already registered? Log in
           </Link>
         </p>
@@ -184,7 +182,7 @@ export default function RegisterPage() {
               <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
               <div>
                 <p>{generalError}</p>
-                {emailDeliveryBlocked && (
+                {demoEnabled && emailDeliveryBlocked && (
                   <Link
                     href="/demo"
                     className="mt-2 inline-flex font-semibold underline underline-offset-2 text-red-800"
@@ -199,9 +197,7 @@ export default function RegisterPage() {
           <form onSubmit={handleRegister} className="space-y-6">
             {/* Account Type Selection */}
             <div>
-              <label className="block text-sm font-medium text-text mb-2.5">
-                Select Your Role
-              </label>
+              <label className="block text-sm font-medium text-text mb-2.5">Select Your Role</label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <button
                   type="button"
@@ -232,7 +228,9 @@ export default function RegisterPage() {
                     <HandHeart className="w-4 h-4 text-lime-600" />
                     <span className="text-sm font-semibold text-text">Recipient</span>
                   </div>
-                  <p className="text-xs text-text-secondary">NGOs, shelters, community kitchens, food banks</p>
+                  <p className="text-xs text-text-secondary">
+                    NGOs, shelters, community kitchens, food banks
+                  </p>
                 </button>
 
                 <button
@@ -334,19 +332,33 @@ export default function RegisterPage() {
                 {/* Password Criteria Checklist */}
                 {password.length > 0 && (
                   <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs text-text-secondary bg-ivory-50 p-2.5 rounded-[var(--radius-sm)] border border-border-subtle">
-                    <div className={`flex items-center gap-1.5 ${hasMinLen ? 'text-forest-700' : 'text-text-muted'}`}>
-                      <CheckCircle2 className={`w-3.5 h-3.5 ${hasMinLen ? 'text-forest-600' : 'text-border'}`} />
+                    <div
+                      className={`flex items-center gap-1.5 ${hasMinLen ? 'text-forest-700' : 'text-text-muted'}`}
+                    >
+                      <CheckCircle2
+                        className={`w-3.5 h-3.5 ${hasMinLen ? 'text-forest-600' : 'text-border'}`}
+                      />
                       8+ characters
                     </div>
-                    <div className={`flex items-center gap-1.5 ${hasUpper ? 'text-forest-700' : 'text-text-muted'}`}>
-                      <CheckCircle2 className={`w-3.5 h-3.5 ${hasUpper ? 'text-forest-600' : 'text-border'}`} />
+                    <div
+                      className={`flex items-center gap-1.5 ${hasUpper ? 'text-forest-700' : 'text-text-muted'}`}
+                    >
+                      <CheckCircle2
+                        className={`w-3.5 h-3.5 ${hasUpper ? 'text-forest-600' : 'text-border'}`}
+                      />
                       Uppercase letter
                     </div>
-                    <div className={`flex items-center gap-1.5 ${hasLower ? 'text-forest-700' : 'text-text-muted'}`}>
-                      <CheckCircle2 className={`w-3.5 h-3.5 ${hasLower ? 'text-forest-600' : 'text-border'}`} />
+                    <div
+                      className={`flex items-center gap-1.5 ${hasLower ? 'text-forest-700' : 'text-text-muted'}`}
+                    >
+                      <CheckCircle2
+                        className={`w-3.5 h-3.5 ${hasLower ? 'text-forest-600' : 'text-border'}`}
+                      />
                       Lowercase letter
                     </div>
-                    <div className={`flex items-center gap-1.5 ${hasNum ? 'text-forest-700' : 'text-text-muted'}`}>
+                    <div
+                      className={`flex items-center gap-1.5 ${hasNum ? 'text-forest-700' : 'text-text-muted'}`}
+                    >
                       <CheckCircle2 className={`w-3.5 h-3.5 ${hasNum ? 'text-forest-600' : 'text-border'}`} />
                       At least 1 number
                     </div>
@@ -387,21 +399,24 @@ export default function RegisterPage() {
             </Button>
           </form>
 
-          <div className="mt-6 pt-6 border-t border-border-subtle">
-            <div className="bg-forest-50/60 rounded-[var(--radius-md)] border border-forest-100 p-3.5 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Sparkles className="w-4 h-4 text-forest-600 shrink-0" />
-                <div className="text-xs text-text-secondary">
-                  <span className="font-semibold text-text">Hackathon Demo?</span> Instant sandbox roles available.
+          {demoEnabled && (
+            <div className="mt-6 pt-6 border-t border-border-subtle">
+              <div className="bg-forest-50/60 rounded-[var(--radius-md)] border border-forest-100 p-3.5 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <Sparkles className="w-4 h-4 text-forest-600 shrink-0" />
+                  <div className="text-xs text-text-secondary">
+                    <span className="font-semibold text-text">Explore FreshLoop</span> Instant sandbox roles
+                    available.
+                  </div>
                 </div>
+                <Link href="/demo">
+                  <Button size="sm" variant="secondary" className="text-xs whitespace-nowrap">
+                    Explore Demo
+                  </Button>
+                </Link>
               </div>
-              <Link href="/demo">
-                <Button size="sm" variant="secondary" className="text-xs whitespace-nowrap">
-                  Explore Demo
-                </Button>
-              </Link>
             </div>
-          </div>
+          )}
         </Card>
       </div>
     </div>

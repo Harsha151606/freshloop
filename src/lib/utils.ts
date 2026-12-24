@@ -5,33 +5,22 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const timeFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+
 export function formatDate(date: string | Date): string {
-  return new Date(date).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
+  return dateFormat.format(new Date(date));
 }
 
 export function formatTime(date: string | Date): string {
-  return new Date(date).toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
+  return timeFormat.format(new Date(date));
 }
 
 export function formatDateTime(date: string | Date): string {
   return `${formatDate(date)} at ${formatTime(date)}`;
 }
 
-// Deterministic anchor timestamp for build-time static prerendering
-const SSR_ANCHOR_TIME = 1777000000000;
-
 export function getSafeNow(): number {
-  if (typeof window === 'undefined') {
-    return SSR_ANCHOR_TIME;
-  }
   return Date.now();
 }
 

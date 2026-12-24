@@ -1,4 +1,4 @@
-'use client';
+import { demoEnabled } from '@/utils/supabase/config';
 
 import Link from 'next/link';
 import {
@@ -33,13 +33,22 @@ export default function LandingPage() {
             </span>
           </Link>
           <div className="hidden md:flex items-center gap-8">
-            <a href="#problem" className="text-sm text-text-secondary hover:text-forest-600 transition-colors">
+            <a
+              href="#problem"
+              className="text-sm text-text-secondary hover:text-forest-600 transition-colors"
+            >
               Problem
             </a>
-            <a href="#solution" className="text-sm text-text-secondary hover:text-forest-600 transition-colors">
+            <a
+              href="#solution"
+              className="text-sm text-text-secondary hover:text-forest-600 transition-colors"
+            >
               Solution
             </a>
-            <a href="#how-it-works" className="text-sm text-text-secondary hover:text-forest-600 transition-colors">
+            <a
+              href="#how-it-works"
+              className="text-sm text-text-secondary hover:text-forest-600 transition-colors"
+            >
               How It Works
             </a>
             <a href="#impact" className="text-sm text-text-secondary hover:text-forest-600 transition-colors">
@@ -47,20 +56,33 @@ export default function LandingPage() {
             </a>
           </div>
           <div className="flex items-center gap-3">
-            <Link href="/login" className="hidden sm:inline-flex text-sm font-medium text-text-secondary hover:text-forest-600 transition-colors">
-              Log In
-            </Link>
-            <Link href="/demo">
-              <Button size="sm" variant="outline" className="border-forest-200 text-forest-700 bg-forest-50/50 hover:bg-forest-100">
-                Explore Demo
-              </Button>
-            </Link>
-            <Link href="/register">
-              <Button size="sm" variant="primary">
-                Create Account
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Button>
-            </Link>
+            {!demoEnabled && (
+              <Link
+                href="/login"
+                className="hidden sm:inline-flex text-sm font-medium text-text-secondary hover:text-forest-600 transition-colors"
+              >
+                Log In
+              </Link>
+            )}
+            {demoEnabled && (
+              <Link href="/demo">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="border-forest-200 text-forest-700 bg-forest-50/50 hover:bg-forest-100"
+                >
+                  Explore Demo
+                </Button>
+              </Link>
+            )}
+            {!demoEnabled && (
+              <Link href="/register">
+                <Button size="sm" variant="primary">
+                  Create Account
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Button>
+              </Link>
+            )}
           </div>
         </div>
       </nav>
@@ -79,27 +101,32 @@ export default function LandingPage() {
               <span className="text-forest-600">before it becomes waste</span>
             </h1>
             <p className="mt-6 text-lg sm:text-xl text-text-secondary max-w-xl leading-relaxed">
-              FreshLoop AI connects surplus food from restaurants, grocery stores, and caterers with
-              NGOs and community kitchens — intelligently prioritized by urgency and matched by
-              feasibility.
+              FreshLoop AI connects surplus food from restaurants, grocery stores, and caterers with NGOs and
+              community kitchens — intelligently prioritized by urgency and matched by feasibility.
             </p>
             <div className="mt-10 flex flex-col sm:flex-row gap-3.5">
-              <Link href="/demo">
-                <Button size="lg" className="w-full sm:w-auto">
-                  Explore Demo Mode
-                  <ArrowRight className="w-5 h-5" />
-                </Button>
-              </Link>
-              <Link href="/register">
-                <Button variant="outline" size="lg" className="w-full sm:w-auto bg-white/80">
-                  Create Real Account
-                </Button>
-              </Link>
-              <Link href="/login">
-                <Button variant="ghost" size="lg" className="w-full sm:w-auto text-text-secondary">
-                  Log In →
-                </Button>
-              </Link>
+              {demoEnabled && (
+                <Link href="/demo">
+                  <Button size="lg" className="w-full sm:w-auto">
+                    Explore Demo Mode
+                    <ArrowRight className="w-5 h-5" />
+                  </Button>
+                </Link>
+              )}
+              {!demoEnabled && (
+                <Link href="/register">
+                  <Button variant="outline" size="lg" className="w-full sm:w-auto bg-white/80">
+                    Create Account
+                  </Button>
+                </Link>
+              )}
+              {!demoEnabled && (
+                <Link href="/login">
+                  <Button variant="ghost" size="lg" className="w-full sm:w-auto text-text-secondary">
+                    Log In →
+                  </Button>
+                </Link>
+              )}
             </div>
           </div>
 
@@ -128,9 +155,7 @@ export default function LandingPage() {
       <section id="problem" className="py-20 bg-white border-y border-border-subtle">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           <div className="text-center max-w-2xl mx-auto mb-16">
-            <p className="text-sm font-semibold text-forest-600 uppercase tracking-wider mb-3">
-              The Problem
-            </p>
+            <p className="text-sm font-semibold text-forest-600 uppercase tracking-wider mb-3">The Problem</p>
             <h2 className="text-3xl sm:text-4xl font-bold text-text text-balance">
               Edible food is wasted while communities go hungry
             </h2>
@@ -163,7 +188,10 @@ export default function LandingPage() {
                 color: 'text-lime-500',
               },
             ].map((item) => (
-              <div key={item.title} className="relative p-6 rounded-[var(--radius-lg)] bg-ivory-50 border border-border-subtle">
+              <div
+                key={item.title}
+                className="relative p-6 rounded-[var(--radius-lg)] bg-ivory-50 border border-border-subtle"
+              >
                 <div className={`${item.color} mb-4`}>
                   <item.icon className="w-6 h-6" />
                 </div>
@@ -250,19 +278,22 @@ export default function LandingPage() {
               {
                 step: '02',
                 title: 'AI Prioritizes',
-                description: 'The urgency engine ranks listings and matches them with the best-fit recipients.',
+                description:
+                  'The urgency engine ranks listings and matches them with the best-fit recipients.',
                 icon: Zap,
               },
               {
                 step: '03',
                 title: 'Accept & Coordinate',
-                description: 'Recipients review opportunities and accept available quantities. Volunteers coordinate pickup.',
+                description:
+                  'Recipients review opportunities and accept available quantities. Volunteers coordinate pickup.',
                 icon: Heart,
               },
               {
                 step: '04',
                 title: 'Deliver & Track',
-                description: 'Food is collected, delivered, and the rescue is recorded with real impact metrics.',
+                description:
+                  'Food is collected, delivered, and the rescue is recorded with real impact metrics.',
                 icon: BarChart3,
               },
             ].map((step) => (
@@ -286,20 +317,15 @@ export default function LandingPage() {
       <section id="impact" className="py-20 bg-bg">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           <div className="bg-gradient-to-br from-forest-600 to-forest-800 rounded-[var(--radius-xl)] p-10 md:p-16 text-center">
-            <h2 className="text-3xl sm:text-4xl font-bold text-white text-balance">
-              Every rescue counts
-            </h2>
+            <h2 className="text-3xl sm:text-4xl font-bold text-white text-balance">Every rescue counts</h2>
             <p className="mt-4 text-forest-200 text-lg max-w-xl mx-auto">
-              Each food rescue prevents waste, feeds people, and reduces carbon emissions. Join the
-              loop and start making a measurable difference.
+              Each food rescue prevents waste, feeds people, and reduces carbon emissions. Join the loop and
+              start making a measurable difference.
             </p>
             <div className="mt-10 flex justify-center gap-4 flex-col sm:flex-row items-center">
-              <Link href="/demo">
-                <Button
-                  size="lg"
-                  className="bg-white text-forest-700 hover:bg-ivory-100 w-full sm:w-auto"
-                >
-                  Try the Demo
+              <Link href={demoEnabled ? '/demo' : '/register'}>
+                <Button size="lg" className="bg-white text-forest-700 hover:bg-ivory-100 w-full sm:w-auto">
+                  {demoEnabled ? 'Try the Demo' : 'Create an account'}
                   <ChevronRight className="w-5 h-5" />
                 </Button>
               </Link>
@@ -321,7 +347,9 @@ export default function LandingPage() {
               </span>
             </div>
             <p className="text-xs text-text-muted">
-              Built for the AI Website Build Sprint. Demo application — no real food transactions.
+              {demoEnabled
+                ? 'Demo workspace. All transactions are simulated.'
+                : 'FreshLoop AI · Food rescue coordination'}
             </p>
           </div>
         </div>

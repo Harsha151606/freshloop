@@ -1,38 +1,24 @@
 'use client';
 
+import { PagedList } from '@/components/paged-list';
+
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import {
-  Truck,
-  Package,
-  MapPin,
-  Clock,
-  ArrowRight,
-  CheckCircle2,
-} from 'lucide-react';
-import {
-  Card,
-  CardHeader,
-  CardContent,
-  Badge,
-  Button,
-  EmptyState,
-  Dialog,
-} from '@/components/ui';
+import { demoEnabled } from '@/utils/supabase/config';
+import { pickupHold } from '@/lib/pickup';
+import { Truck, Package, MapPin, Clock, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { Card, CardHeader, CardContent, Badge, Button, EmptyState, Dialog } from '@/components/ui';
 import { useCurrentUser, useRescueRequests, useFoodListings, useMounted } from '@/lib/hooks';
-import { getOrganization, updateRescueStatus } from '@/lib/store';
-import {
-  formatTimeRemaining,
-  categoryLabel,
-  statusLabel,
-  minutesFromNow,
-} from '@/lib/utils';
+import { getOrganization } from '@/lib/store';
+import { advanceRescue, useOperation } from '@/lib/operations';
+import { formatTimeRemaining, categoryLabel, statusLabel, minutesFromNow } from '@/lib/utils';
 
 export default function VolunteerPage() {
   const { user } = useCurrentUser();
   const rescues = useRescueRequests();
   const allListings = useFoodListings();
   const mounted = useMounted();
+  const operation = useOperation();
   const [confirmAction, setConfirmAction] = useState<{
     rescueId: string;
     action: 'pickup_scheduled' | 'collected' | 'delivered';
@@ -40,37 +26,34 @@ export default function VolunteerPage() {
   } | null>(null);
 
   const activeRescues = useMemo(() => {
+    const byId = new Map(allListings.map((l) => [l.id, l]));
     return rescues
-      .filter(
-        (r) =>
-          r.status === 'accepted' ||
-          r.status === 'pickup_scheduled' ||
-          r.status === 'collected'
-      )
+      .filter((r) => r.status === 'accepted' || r.status === 'pickup_scheduled' || r.status === 'collected')
       .map((rescue) => {
-        const listing = allListings.find((l) => l.id === rescue.listingId);
+        const listing = byId.get(rescue.listingId);
         const donorOrg = listing ? getOrganization(listing.organizationId) : undefined;
         const recipientOrg = getOrganization(rescue.recipientOrgId);
-        return { rescue, listing, donorOrg, recipientOrg };
+        const hold = listing && !demoEnabled ? pickupHold(listing, rescue, recipientOrg) : null;
+        return { rescue, listing, donorOrg, recipientOrg, hold };
       })
       .filter((item) => item.listing);
   }, [rescues, allListings]);
 
   const needsPickup = activeRescues.filter((r) => r.rescue.status === 'accepted');
   const inProgress = activeRescues.filter(
-    (r) => r.rescue.status === 'pickup_scheduled' || r.rescue.status === 'collected'
+    (r) =>
+      (r.rescue.status === 'pickup_scheduled' || r.rescue.status === 'collected') &&
+      r.rescue.volunteerId === user?.id
   );
 
   if (!mounted || !user) return null;
 
-  const handleConfirmAction = () => {
+  const handleConfirmAction = async () => {
     if (!confirmAction) return;
-    if (confirmAction.action === 'pickup_scheduled') {
-      updateRescueStatus(confirmAction.rescueId, 'pickup_scheduled', { volunteerId: user.id });
-    } else {
-      updateRescueStatus(confirmAction.rescueId, confirmAction.action);
-    }
-    setConfirmAction(null);
+    const ok = await operation.run(() =>
+      advanceRescue(confirmAction.rescueId, confirmAction.action, { volunteerId: user.id })
+    );
+    if (ok) setConfirmAction(null);
   };
 
   return (
@@ -102,51 +85,57 @@ export default function VolunteerPage() {
             />
           ) : (
             <div className="space-y-3">
-              {needsPickup.map(({ rescue, listing, donorOrg, recipientOrg }) => (
-                <div
-                  key={rescue.id}
-                  className="p-4 rounded-[var(--radius-md)] border border-border-subtle hover:border-forest-200 transition-all"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-text">{listing!.foodName}</p>
-                      <div className="mt-1.5 space-y-1 text-xs text-text-secondary">
-                        <p className="flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5" />
-                          Pickup: {donorOrg?.name} ({listing!.pickupArea})
-                        </p>
-                        <p className="flex items-center gap-1">
-                          <ArrowRight className="w-3.5 h-3.5" />
-                          Deliver to: {recipientOrg?.name} ({recipientOrg?.area})
-                        </p>
-                        <p className="flex items-center gap-1">
-                          <Package className="w-3.5 h-3.5" />
-                          {rescue.quantity} {listing!.unit} • {categoryLabel(listing!.category)}
-                        </p>
-                        <p className="flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5" />
-                          Deadline: {formatTimeRemaining(minutesFromNow(listing!.safePickupDeadline))}
-                        </p>
+              <PagedList items={needsPickup} size={10} label="Available pickup pages">
+                {(rows) =>
+                  rows.map(({ rescue, listing, donorOrg, recipientOrg, hold }) => (
+                    <div
+                      key={rescue.id}
+                      className="p-4 rounded-[var(--radius-md)] border border-border-subtle hover:border-forest-200 transition-all"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-text">{listing!.foodName}</p>
+                          <div className="mt-1.5 space-y-1 text-xs text-text-secondary">
+                            <p className="flex items-center gap-1">
+                              <MapPin className="w-3.5 h-3.5" />
+                              Pickup: {donorOrg?.name} ({listing!.pickupArea})
+                            </p>
+                            <p className="flex items-center gap-1">
+                              <ArrowRight className="w-3.5 h-3.5" />
+                              Deliver to: {recipientOrg?.name} ({recipientOrg?.area})
+                            </p>
+                            <p className="flex items-center gap-1">
+                              <Package className="w-3.5 h-3.5" />
+                              {rescue.quantity} {listing!.unit} • {categoryLabel(listing!.category)}
+                            </p>
+                            <p className="flex items-center gap-1">
+                              <Clock className="w-3.5 h-3.5" />
+                              Deadline: {formatTimeRemaining(minutesFromNow(listing!.safePickupDeadline))}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex gap-2 shrink-0">
+                          {hold && <span className="text-xs text-amber-800">{hold}</span>}
+                          <Button
+                            disabled={Boolean(hold)}
+                            size="sm"
+                            onClick={() =>
+                              setConfirmAction({
+                                rescueId: rescue.id,
+                                action: 'pickup_scheduled',
+                                foodName: listing!.foodName,
+                              })
+                            }
+                          >
+                            <Truck className="w-3.5 h-3.5" />
+                            Schedule Pickup
+                          </Button>
+                        </div>
                       </div>
                     </div>
-                    <div className="flex gap-2 shrink-0">
-                      <Button
-                        size="sm"
-                        onClick={() =>
-                          setConfirmAction({
-                            rescueId: rescue.id,
-                            action: 'pickup_scheduled',
-                            foodName: listing!.foodName,
-                          })
-                        }
-                      >
-                        <Truck className="w-3.5 h-3.5" />
-                        Schedule Pickup
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              ))}
+                  ))
+                }
+              </PagedList>
             </div>
           )}
         </CardContent>
@@ -172,51 +161,58 @@ export default function VolunteerPage() {
             />
           ) : (
             <div className="space-y-3">
-              {inProgress.map(({ rescue, listing, donorOrg, recipientOrg }) => {
-                const nextAction =
-                  rescue.status === 'pickup_scheduled' ? 'collected' : 'delivered';
+              <PagedList items={inProgress} size={10} label="Delivery pages">
+                {(rows) =>
+                  rows.map(({ rescue, listing, donorOrg, recipientOrg, hold }) => {
+                    const nextAction = rescue.status === 'pickup_scheduled' ? 'collected' : 'delivered';
 
-                return (
-                  <div
-                    key={rescue.id}
-                    className="p-4 rounded-[var(--radius-md)] border border-forest-200 bg-forest-50/30"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-semibold text-text">{listing!.foodName}</p>
-                          <Badge variant="success">{statusLabel(rescue.status)}</Badge>
-                        </div>
-                        <div className="mt-1.5 text-xs text-text-secondary">
-                          <p>
-                            {donorOrg?.name} → {recipientOrg?.name}
-                          </p>
-                          <p>
-                            {rescue.quantity} {listing!.unit}
-                          </p>
+                    return (
+                      <div
+                        key={rescue.id}
+                        className="p-4 rounded-[var(--radius-md)] border border-forest-200 bg-forest-50/30"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <p className="text-sm font-semibold text-text">{listing!.foodName}</p>
+                              <Badge variant="success">{statusLabel(rescue.status)}</Badge>
+                            </div>
+                            <div className="mt-1.5 text-xs text-text-secondary">
+                              <p>
+                                {donorOrg?.name} → {recipientOrg?.name}
+                              </p>
+                              <p>
+                                {rescue.quantity} {listing!.unit}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex gap-2 shrink-0">
+                            <Link href={`/dashboard/rescue/${rescue.id}`}>
+                              <Button variant="outline" size="sm">
+                                Details
+                              </Button>
+                            </Link>
+                            {hold && <span className="text-xs text-amber-800">{hold}</span>}
+                            <Button
+                              disabled={Boolean(hold)}
+                              size="sm"
+                              onClick={() =>
+                                setConfirmAction({
+                                  rescueId: rescue.id,
+                                  action: nextAction as 'collected' | 'delivered',
+                                  foodName: listing!.foodName,
+                                })
+                              }
+                            >
+                              Mark {statusLabel(nextAction)}
+                            </Button>
+                          </div>
                         </div>
                       </div>
-                      <div className="flex gap-2 shrink-0">
-                        <Link href={`/dashboard/rescue/${rescue.id}`}>
-                          <Button variant="outline" size="sm">Details</Button>
-                        </Link>
-                        <Button
-                          size="sm"
-                          onClick={() =>
-                            setConfirmAction({
-                              rescueId: rescue.id,
-                              action: nextAction as 'collected' | 'delivered',
-                              foodName: listing!.foodName,
-                            })
-                          }
-                        >
-                          Mark {statusLabel(nextAction)}
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    );
+                  })
+                }
+              </PagedList>
             </div>
           )}
         </CardContent>
@@ -225,14 +221,24 @@ export default function VolunteerPage() {
       {/* Confirm Dialog */}
       <Dialog
         open={!!confirmAction}
-        onClose={() => setConfirmAction(null)}
+        onClose={() => {
+          operation.clearError();
+          setConfirmAction(null);
+        }}
         title={`Confirm: ${confirmAction ? statusLabel(confirmAction.action) : ''}`}
         footer={
           <>
             <Button variant="outline" onClick={() => setConfirmAction(null)}>
               Cancel
             </Button>
-            <Button onClick={handleConfirmAction}>Confirm</Button>
+            {operation.error && (
+              <p role="alert" className="text-sm text-red-700">
+                {operation.error}
+              </p>
+            )}
+            <Button disabled={operation.pending} onClick={handleConfirmAction}>
+              Confirm
+            </Button>
           </>
         }
       >

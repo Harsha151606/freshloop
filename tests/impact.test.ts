@@ -106,6 +106,9 @@ test('impact: calling delivered again does not create duplicate impact records',
   });
   assert.ok(!('error' in res));
 
+  assert.equal(updateRescueStatus(res.id, 'delivered'), undefined);
+  updateRescueStatus(res.id, 'pickup_scheduled');
+  updateRescueStatus(res.id, 'collected');
   updateRescueStatus(res.id, 'delivered');
   const countAfterFirst = getImpactRecords().length;
   assert.strictEqual(countAfterFirst, initialRecords + 1);

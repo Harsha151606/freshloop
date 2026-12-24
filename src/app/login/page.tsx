@@ -1,28 +1,19 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+
 import { Leaf, Eye, EyeOff, ArrowRight, AlertCircle, Sparkles } from 'lucide-react';
 import { Button, Input, Card } from '@/components/ui';
 import { createClient } from '@/utils/supabase/client';
-import { useAuth } from '@/lib/auth-context';
+import { demoEnabled } from '@/utils/supabase/config';
 
 export default function LoginPage() {
-  const router = useRouter();
-  const { user, refreshUser, isLoading: isAuthLoading } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-
-  // If already logged in (non-demo), redirect to dashboard
-  useEffect(() => {
-    if (!isAuthLoading && user && !user.isDemo) {
-      router.push('/dashboard');
-    }
-  }, [user, isAuthLoading, router]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,9 +25,8 @@ export default function LoginPage() {
     }
 
     setLoading(true);
-    const supabase = createClient();
-
     try {
+      const supabase = createClient();
       const { data, error: signInError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
@@ -48,18 +38,17 @@ export default function LoginPage() {
         } else if (signInError.message.includes('Email not confirmed')) {
           setError('Please confirm your email address via the link sent to your inbox before logging in.');
         } else {
-          setError(signInError.message);
+          setError('Sign in failed. Please try again.');
         }
         setLoading(false);
         return;
       }
 
       if (data.user) {
-        await refreshUser();
-        router.push('/dashboard');
+        window.location.replace('/dashboard');
       }
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'An unexpected error occurred during login');
+    } catch {
+      setError('Account service unavailable. Please try again later.');
       setLoading(false);
     }
   };
@@ -76,12 +65,13 @@ export default function LoginPage() {
             <span className="text-lime-500 text-xs font-semibold">AI</span>
           </span>
         </Link>
-        <h2 className="text-center text-2xl font-bold tracking-tight text-text">
-          Log in to your account
-        </h2>
+        <h2 className="text-center text-2xl font-bold tracking-tight text-text">Log in to your account</h2>
         <p className="mt-2 text-center text-sm text-text-secondary">
           Or{' '}
-          <Link href="/register" className="font-medium text-forest-600 hover:text-forest-700 underline underline-offset-2">
+          <Link
+            href="/register"
+            className="font-medium text-forest-600 hover:text-forest-700 underline underline-offset-2"
+          >
             create a new organization account
           </Link>
         </p>
@@ -164,21 +154,24 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <div className="mt-6 pt-6 border-t border-border-subtle">
-            <div className="bg-forest-50/60 rounded-[var(--radius-md)] border border-forest-100 p-3.5 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Sparkles className="w-4 h-4 text-forest-600 shrink-0" />
-                <div className="text-xs text-text-secondary">
-                  <span className="font-semibold text-text">Testing or Judging?</span> Use instantaneous demo mode.
+          {demoEnabled && (
+            <div className="mt-6 pt-6 border-t border-border-subtle">
+              <div className="bg-forest-50/60 rounded-[var(--radius-md)] border border-forest-100 p-3.5 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <Sparkles className="w-4 h-4 text-forest-600 shrink-0" />
+                  <div className="text-xs text-text-secondary">
+                    <span className="font-semibold text-text">Explore FreshLoop</span> Use instantaneous demo
+                    mode.
+                  </div>
                 </div>
+                <Link href="/demo">
+                  <Button size="sm" variant="secondary" className="text-xs whitespace-nowrap">
+                    Explore Demo
+                  </Button>
+                </Link>
               </div>
-              <Link href="/demo">
-                <Button size="sm" variant="secondary" className="text-xs whitespace-nowrap">
-                  Explore Demo
-                </Button>
-              </Link>
             </div>
-          </div>
+          )}
         </Card>
       </div>
     </div>

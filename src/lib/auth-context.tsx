@@ -1,13 +1,10 @@
 'use client';
 
-// ──────────────────────────────────────────────
-// FreshLoop AI — Unified Auth Context (Supabase + Demo)
-// ──────────────────────────────────────────────
-
-import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { createClient } from '@/utils/supabase/client';
-import { ensureAccountOrganization, getCurrentUser, setCurrentUser as storeSetCurrentUser } from '@/lib/store';
+import { demoEnabled } from '@/utils/supabase/config';
+import { closeWorkspace, openWorkspace, refreshWorkspace } from './live-data';
+import { getCurrentUser, setCurrentUser } from './store';
 import type { UserRole } from './types';
 
 export interface AuthUser {
@@ -21,251 +18,151 @@ export interface AuthUser {
   isDemo: boolean;
 }
 
-interface AuthContextType {
+const AuthContext = createContext<{
   user: AuthUser | null;
   isLoading: boolean;
   isDemo: boolean;
   signOut: () => Promise<void>;
-  refreshUser: () => Promise<void>;
-  setDemoUser: (user: AuthUser | null) => void;
-}
+} | null>(null);
 
-const AuthContext = createContext<AuthContextType>({
-  user: null,
-  isLoading: true,
-  isDemo: false,
-  signOut: async () => {},
-  refreshUser: async () => {},
-  setDemoUser: () => {},
-});
-
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({ profile, children }: { profile: AuthUser | null; children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const router = useRouter();
-  const supabase = useMemo(() => createClient(), []);
-
-  const loadProfile = useCallback(async (
-    userId: string,
-    email: string,
-    meta: Record<string, unknown> = {}
-  ): Promise<AuthUser> => {
-    let profile: Record<string, unknown> | null = null;
-
-    try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .maybeSingle();
-
-      if (!error && data) profile = data as Record<string, unknown>;
-    } catch {
-      // A profile table/row may not exist yet; auth metadata remains the fallback.
-    }
-
-    const allowedRoles: UserRole[] = ['donor', 'recipient', 'volunteer', 'admin'];
-    const rawRole = profile?.role ?? meta.role;
-    const role: UserRole = allowedRoles.includes(rawRole as UserRole)
-      ? (rawRole as UserRole)
-      : 'donor';
-
-    const fullName =
-      (typeof profile?.full_name === 'string' && profile.full_name.trim()) ||
-      (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
-      email.split('@')[0] ||
-      'User';
-
-    const organizationName =
-      (typeof profile?.organization_name === 'string' && profile.organization_name.trim()) ||
-      (typeof meta.organization_name === 'string' && meta.organization_name.trim()) ||
-      null;
-
-    const organizationId =
-      typeof profile?.organization_id === 'string' ? profile.organization_id : null;
-
-    // Real accounts need an organization id for listing ownership. Until the
-    // database organization/profile tables are wired up, create a stable local
-    // organization record instead of leaving the account with a null owner.
-    const resolvedOrganizationId =
-      role === 'donor' || role === 'recipient'
-        ? ensureAccountOrganization({ userId, organizationId, organizationName, role })
-        : organizationId;
-
-    const avatarInitials =
-      (typeof profile?.avatar_initials === 'string' && profile.avatar_initials) ||
-      fullName
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((part) => part[0])
-        .join('')
-        .toUpperCase() ||
-      'FL';
-
-    return {
-      id: userId,
-      email: (typeof profile?.email === 'string' && profile.email) || email,
-      fullName,
-      role,
-      organizationId: resolvedOrganizationId,
-      organizationName,
-      avatarInitials,
-      isDemo: false,
-    };
-  }, [supabase]);
-
-  const refreshUser = useCallback(async () => {
-    try {
-      const { data: { user: sbUser } } = await supabase.auth.getUser();
-      if (sbUser) {
-        const profile = await loadProfile(sbUser.id, sbUser.email || '', sbUser.user_metadata);
-        setUser(profile);
-        setIsLoading(false);
-        return;
-      }
-    } catch {
-      // Network or unconfigured Supabase
-    }
-
-    // Check demo user in local store
-    const demo = getCurrentUser();
-    if (demo) {
-      setUser({
-        id: demo.id,
-        email: demo.email,
-        fullName: demo.name,
-        role: demo.role,
-        organizationId: demo.organizationId,
-        avatarInitials: demo.avatarInitials,
-        isDemo: true,
-      });
-    } else {
-      setUser(null);
-    }
-    setIsLoading(false);
-  }, [supabase, loadProfile]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    let isMounted = true;
-
-    // Listen to Supabase auth state changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      if (!isMounted) return;
-      if (session?.user) {
-        const profile = await loadProfile(session.user.id, session.user.email || '', session.user.user_metadata);
-        if (isMounted) {
-          setUser(profile);
-          setIsLoading(false);
-        }
-      } else {
-        const demo = getCurrentUser();
-        if (isMounted) {
-          if (demo) {
-            setUser({
-              id: demo.id,
-              email: demo.email,
-              fullName: demo.name,
-              role: demo.role,
-              organizationId: demo.organizationId,
-              avatarInitials: demo.avatarInitials,
-              isDemo: true,
-            });
-          } else {
-            setUser(null);
-          }
-          setIsLoading(false);
-        }
+    let active = true;
+    if (demoEnabled) {
+      const demo = getCurrentUser();
+      queueMicrotask(() => {
+        if (!active) return;
+        setUser(demo ? { ...demo, fullName: demo.name, isDemo: true } : null);
+        setLoading(false);
+      });
+      return () => {
+        active = false;
+      };
+    }
+    if (!profile) return;
+    const db = createClient();
+    const {
+      data: { subscription },
+    } = db.auth.onAuthStateChange((event, session) => {
+      if (
+        event === 'SIGNED_OUT' ||
+        (event === 'INITIAL_SESSION' && !session) ||
+        (session && session.user.id !== profile.id)
+      ) {
+        active = false;
+        closeWorkspace();
+        window.location.replace('/login');
       }
     });
-
-    // Initial load
-    void (async () => {
+    let lastRefresh = Date.now();
+    const access = new AbortController();
+    let checking = false;
+    const refresh = async () => {
+      if (!active || checking || document.hidden) return;
+      const inventoryDue = Date.now() - lastRefresh >= 30000;
+      if (!inventoryDue && profile.role !== 'admin') return;
+      checking = true;
       try {
-        const { data: { user: sbUser } } = await supabase.auth.getUser();
-        if (!isMounted) return;
-        if (sbUser) {
-          const profile = await loadProfile(sbUser.id, sbUser.email || '', sbUser.user_metadata);
-          if (isMounted) {
-            setUser(profile);
-            setIsLoading(false);
-          }
+        // Props from a shared App Router layout can outlive a role or membership.
+        // Recheck the current account before reusing any workspace data.
+        const { data: membership, error } = await db
+          .from('profiles')
+          .select('id,role,organization_id')
+          .eq('id', profile.id)
+          .abortSignal(AbortSignal.any([access.signal, AbortSignal.timeout(10000)]))
+          .maybeSingle();
+        if (!active) return;
+        if (error) throw new Error('Membership refresh failed');
+        if (
+          !membership ||
+          membership.role !== profile.role ||
+          membership.organization_id !== (profile.organizationId ?? null)
+        ) {
+          active = false;
+          closeWorkspace();
+          setUser(null);
+          window.location.replace('/dashboard');
           return;
         }
+        if (inventoryDue) {
+          await refreshWorkspace();
+          lastRefresh = Date.now();
+        }
       } catch {
-        // Fallback
+        if (active) setError('Could not refresh the dashboard. Reload to see current inventory.');
+      } finally {
+        checking = false;
       }
-
-      if (!isMounted) return;
-      const demo = getCurrentUser();
-      if (demo) {
-        setUser({
-          id: demo.id,
-          email: demo.email,
-          fullName: demo.name,
-          role: demo.role,
-          organizationId: demo.organizationId,
-          avatarInitials: demo.avatarInitials,
-          isDemo: true,
-        });
-      } else {
-        setUser(null);
-      }
-      setIsLoading(false);
-    })();
-
-    return () => {
-      isMounted = false;
-      subscription.unsubscribe();
     };
-  }, [supabase, loadProfile]);
-
-  const signOut = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      await supabase.auth.signOut();
-    } catch {
-      // Ignore
-    }
-    storeSetCurrentUser(null);
-    setUser(null);
-    setIsLoading(false);
-    router.push('/login');
-  }, [supabase, router]);
-
-  const setDemoUser = useCallback((u: AuthUser | null) => {
-    if (u) {
-      storeSetCurrentUser({
-        id: u.id,
-        name: u.fullName,
-        email: u.email,
-        role: u.role,
-        organizationId: u.organizationId || 'org-1',
-        avatarInitials: u.avatarInitials,
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    void openWorkspace({
+      ...profile,
+      name: profile.fullName,
+      organizationId: profile.organizationId || '',
+    })
+      .then(() => {
+        if (!active) return;
+        setUser(profile);
+        setLoading(false);
+        window.addEventListener('focus', refresh);
+        document.addEventListener('visibilitychange', refresh);
+      })
+      .catch(() => {
+        if (active) setError('Could not load your dashboard. Check your connection and try again.');
       });
-      setUser(u);
-    } else {
-      storeSetCurrentUser(null);
-      setUser(null);
+    return () => {
+      active = false;
+      access.abort();
+      subscription.unsubscribe();
+      window.removeEventListener('pageshow', handlePageShow);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      closeWorkspace();
+    };
+  }, [profile]);
+
+  async function signOut() {
+    if (demoEnabled) setCurrentUser(null);
+    else {
+      const { error } = await createClient().auth.signOut({ scope: 'local' });
+      if (error) {
+        setError('Sign out failed. Please try again.');
+        return;
+      }
+      closeWorkspace();
     }
-  }, []);
+    window.location.replace(demoEnabled ? '/demo' : '/login');
+  }
+
+  if (error)
+    return (
+      <main role="alert" className="space-y-5 text-center p-10">
+        <p>{error}</p>
+        <button className="underline mr-6" onClick={() => window.location.reload()}>
+          Reload
+        </button>
+        <button className="underline" onClick={signOut}>
+          Sign out
+        </button>
+      </main>
+    );
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isLoading,
-        isDemo: user?.isDemo ?? false,
-        signOut,
-        refreshUser,
-        setDemoUser,
-      }}
-    >
+    <AuthContext.Provider value={{ user, isLoading: loading, isDemo: demoEnabled, signOut }}>
       {children}
     </AuthContext.Provider>
   );
 }
 
 export function useAuth() {
-  return useContext(AuthContext);
+  const context = useContext(AuthContext);
+  if (!context) throw new Error('Missing dashboard auth provider');
+  return context;
 }

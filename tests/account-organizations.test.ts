@@ -12,17 +12,17 @@ test('account organizations: donor receives a stable local organization profile'
   try {
     const id = ensureAccountOrganization({
       userId: 'auth-user-donor-1',
-      organizationName: 'Harsha Foods',
+      organizationName: 'Market Foods',
       role: 'donor',
     });
 
     assert.strictEqual(id, 'account-org-auth-user-donor-1');
-    assert.strictEqual(getOrganization(id!)?.name, 'Harsha Foods');
+    assert.strictEqual(getOrganization(id!)?.name, 'Market Foods');
     assert.strictEqual(getOrganization(id!)?.type, 'restaurant');
 
     ensureAccountOrganization({
       userId: 'auth-user-donor-1',
-      organizationName: 'Harsha Foods',
+      organizationName: 'Market Foods',
       role: 'donor',
     });
     assert.strictEqual(

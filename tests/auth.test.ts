@@ -147,11 +147,14 @@ test('authorization: volunteer can access pickup board but is denied add-food an
   assert.equal(isAuthorizedForRoute('volunteer', '/dashboard/admin'), false);
 });
 
-test('authorization: administrator has full access across all platform dashboards', () => {
+test('authorization: administrators manage accounts but only sandbox personas can assume operational roles', () => {
   assert.equal(isAuthorizedForRoute('admin', '/dashboard'), true);
-  assert.equal(isAuthorizedForRoute('admin', '/dashboard/add-food'), true);
-  assert.equal(isAuthorizedForRoute('admin', '/dashboard/opportunities'), true);
-  assert.equal(isAuthorizedForRoute('admin', '/dashboard/volunteer'), true);
+  assert.equal(isAuthorizedForRoute('admin', '/dashboard/add-food'), false);
+  assert.equal(isAuthorizedForRoute('admin', '/dashboard/add-food', true), true);
+  assert.equal(isAuthorizedForRoute('admin', '/dashboard/opportunities'), false);
+  assert.equal(isAuthorizedForRoute('admin', '/dashboard/opportunities', true), true);
+  assert.equal(isAuthorizedForRoute('admin', '/dashboard/volunteer'), false);
+  assert.equal(isAuthorizedForRoute('admin', '/dashboard/volunteer', true), true);
   assert.equal(isAuthorizedForRoute('admin', '/dashboard/impact'), true);
   assert.equal(isAuthorizedForRoute('admin', '/dashboard/admin'), true);
 });

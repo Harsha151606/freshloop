@@ -1,10 +1,5 @@
-// ──────────────────────────────────────────────
-// FreshLoop AI — LocalStorage Persistence Store
-// ──────────────────────────────────────────────
-// Client-side state management with localStorage
-// persistence. Separates data-access from UI so
-// it can be replaced with Supabase later.
-
+// Live snapshots are memory-only. Only the explicit sandbox has local mutations.
+import { demoEnabled } from '../utils/supabase/config';
 import type {
   AppState,
   DemoUser,
@@ -24,7 +19,23 @@ import {
 } from './seed-data';
 import { generateId, estimateMeals, estimateCO2Saved, getSafeDate } from './utils';
 
-const STORE_KEY = 'freshloop-ai-demo-state';
+const STORE_KEY = 'freshloop-sandbox-v2';
+const empty: AppState = {
+  currentUser: null,
+  users: [],
+  organizations: [],
+  foodListings: [],
+  rescueRequests: [],
+  pickupAssignments: [],
+  impactRecords: [],
+  isInitialized: false,
+  lastUpdated: '',
+};
+
+export function replaceSnapshot(snapshot: AppState | null) {
+  memoryState = snapshot ?? empty;
+  notify();
+}
 
 // ── State Initialization ──────────────────────
 
@@ -46,6 +57,7 @@ let memoryState: AppState | null = null;
 
 function loadState(): AppState {
   if (memoryState) return memoryState;
+  if (!demoEnabled && (typeof window !== 'undefined' || process.env.NODE_ENV === 'production')) return empty;
 
   if (typeof window === 'undefined') {
     memoryState = getDefaultState();
@@ -69,6 +81,9 @@ function loadState(): AppState {
 }
 
 function saveState(state: AppState): void {
+  if (typeof window !== 'undefined' && !demoEnabled) {
+    throw new Error('Local writes disabled outside the sandbox');
+  }
   memoryState = state;
   if (typeof window === 'undefined') return;
   state.lastUpdated = getSafeDate().toISOString();
@@ -109,8 +124,7 @@ export function resetDemo(): void {
 
 export function setCurrentUser(user: DemoUser | null): void {
   const state = loadState();
-  state.currentUser = user;
-  saveState(state);
+  saveState({ ...state, currentUser: user });
   notify();
 }
 
@@ -124,17 +138,20 @@ export function getOrganizations(): Organization[] {
   return loadState().organizations;
 }
 
+let indexed: Organization[] | undefined;
+let byId = new Map<string, Organization>();
 export function getOrganization(id: string): Organization | undefined {
   if (!id) return undefined;
-  return loadState().organizations.find((o) => o.id === id);
+  const organizations = loadState().organizations;
+  if (indexed !== organizations) {
+    indexed = organizations;
+    byId = new Map(organizations.map((org) => [org.id, org]));
+  }
+  return byId.get(id);
 }
 
 /**
- * Creates a browser-local organization profile for a newly authenticated donor
- * or recipient when there is not yet a persisted Supabase organization record.
- * The id is stable per account so locally created listings use the same owner.
- *
- * This is localStorage-backed scaffolding, not shared server-side persistence.
+ * Sandbox fixture builder. Live memberships are issued only in PostgreSQL.
  */
 export function ensureAccountOrganization(params: {
   userId: string;
@@ -199,9 +216,7 @@ export function getDonorListings(donorId: string): FoodListing[] {
 }
 
 export function getActiveListings(): FoodListing[] {
-  return loadState().foodListings.filter(
-    (l) => l.status === 'posted' || l.status === 'partially_claimed'
-  );
+  return loadState().foodListings.filter((l) => l.status === 'posted' || l.status === 'partially_claimed');
 }
 
 export function addFoodListing(
@@ -228,9 +243,7 @@ export function addFoodListing(
 export function updateListingStatus(id: string, status: FoodListing['status']): void {
   const state = loadState();
   const now = getSafeDate().toISOString();
-  const updated = state.foodListings.map((l) =>
-    l.id === id ? { ...l, status, updatedAt: now } : l
-  );
+  const updated = state.foodListings.map((l) => (l.id === id ? { ...l, status, updatedAt: now } : l));
   saveState({
     ...state,
     foodListings: updated,
@@ -268,12 +281,18 @@ export function createRescueRequest(params: {
   const listing = state.foodListings.find((l) => l.id === params.listingId);
 
   if (!listing) return { error: 'Listing not found.' };
-  if (listing.status === 'expired' || listing.status === 'cancelled') {
+  if (
+    !['posted', 'partially_claimed'].includes(listing.status) ||
+    !(Date.parse(listing.safePickupDeadline) > Date.now()) ||
+    !(Date.parse(listing.expiresAt) > Date.now())
+  ) {
     return { error: 'This listing is no longer available.' };
   }
-  if (params.quantity <= 0) {
+  if (!Number.isFinite(params.quantity) || params.quantity <= 0) {
     return { error: 'Requested quantity must be greater than zero.' };
   }
+  if (Number(params.quantity.toFixed(2)) !== params.quantity)
+    return { error: 'Use at most two decimal places.' };
   if (params.quantity > listing.availableQuantity) {
     return { error: `Only ${listing.availableQuantity} ${listing.unit} available.` };
   }
@@ -311,7 +330,7 @@ export function createRescueRequest(params: {
     updatedAt: now,
   };
 
-  const remaining = listing.availableQuantity - params.quantity;
+  const remaining = Number((listing.availableQuantity - params.quantity).toFixed(2));
   const newStatus: FoodListing['status'] = remaining <= 0 ? 'fully_claimed' : 'partially_claimed';
 
   const updatedListings = state.foodListings.map((l) =>
@@ -337,6 +356,12 @@ export function updateRescueStatus(
   const state = loadState();
   const rescue = state.rescueRequests.find((r) => r.id === rescueId);
   if (!rescue) return undefined;
+  if (rescue.status === status) return rescue;
+  const valid =
+    (rescue.status === 'accepted' && (status === 'pickup_scheduled' || status === 'cancelled')) ||
+    (rescue.status === 'pickup_scheduled' && (status === 'collected' || status === 'cancelled')) ||
+    (rescue.status === 'collected' && status === 'delivered');
+  if (!valid) return undefined;
 
   const now = getSafeDate().toISOString();
   const updatedRescue: RescueRequest = {
@@ -345,8 +370,8 @@ export function updateRescueStatus(
     updatedAt: now,
   };
 
-  let updatedImpactRecords = [...state.impactRecords];
-  let updatedListings = [...state.foodListings];
+  let updatedImpactRecords = state.impactRecords;
+  let updatedListings = state.foodListings;
 
   switch (status) {
     case 'pickup_scheduled':
@@ -362,6 +387,7 @@ export function updateRescueStatus(
       const alreadyHasImpact = updatedImpactRecords.some((i) => i.rescueRequestId === rescue.id);
       const listing = state.foodListings.find((l) => l.id === rescue.listingId);
       if (listing && !alreadyHasImpact) {
+        const kg = listing.unit === 'kg' ? rescue.quantity : 0;
         const impact: ImpactRecord = {
           id: `impact-${generateId()}`,
           rescueRequestId: rescue.id,
@@ -370,9 +396,11 @@ export function updateRescueStatus(
           recipientOrgId: rescue.recipientOrgId,
           foodName: listing.foodName,
           category: listing.category,
-          quantityKg: rescue.quantity,
-          estimatedMeals: estimateMeals(rescue.quantity, listing.category),
-          estimatedCO2SavedKg: estimateCO2Saved(rescue.quantity),
+          quantity: rescue.quantity,
+          unit: listing.unit,
+          quantityKg: kg,
+          estimatedMeals: estimateMeals(kg, listing.category),
+          estimatedCO2SavedKg: estimateCO2Saved(kg),
           completedAt: now,
         };
         updatedImpactRecords = [impact, ...updatedImpactRecords];
@@ -385,13 +413,16 @@ export function updateRescueStatus(
         updatedRescue.cancellationReason = extra?.cancellationReason || 'Cancelled by user';
         updatedListings = updatedListings.map((l) => {
           if (l.id !== rescue.listingId) return l;
-          const restoredQty = Math.min(l.quantity, l.availableQuantity + rescue.quantity);
+          const restoredQty = Math.min(
+            l.quantity,
+            Number((l.availableQuantity + rescue.quantity).toFixed(2))
+          );
           const restoredStatus: FoodListing['status'] =
             restoredQty >= l.quantity ? 'posted' : 'partially_claimed';
           return {
             ...l,
             availableQuantity: restoredQty,
-            status: restoredStatus,
+            status: l.status === 'cancelled' || l.status === 'expired' ? l.status : restoredStatus,
             updatedAt: now,
           };
         });
@@ -399,9 +430,7 @@ export function updateRescueStatus(
       break;
   }
 
-  const updatedRescues = state.rescueRequests.map((r) =>
-    r.id === rescueId ? updatedRescue : r
-  );
+  const updatedRescues = state.rescueRequests.map((r) => (r.id === rescueId ? updatedRescue : r));
 
   saveState({
     ...state,
@@ -498,10 +527,7 @@ export function createPickupAssignment(params: {
   return assignment;
 }
 
-export function updatePickupAssignment(
-  id: string,
-  status: PickupAssignment['status']
-): void {
+export function updatePickupAssignment(id: string, status: PickupAssignment['status']): void {
   const state = loadState();
   const assignment = state.pickupAssignments.find((a) => a.id === id);
   if (!assignment) return;
@@ -514,9 +540,7 @@ export function updatePickupAssignment(
     deliveryTime: status === 'delivered' ? now : assignment.deliveryTime,
   };
 
-  const updatedAssignments = state.pickupAssignments.map((a) =>
-    a.id === id ? updatedAssignment : a
-  );
+  const updatedAssignments = state.pickupAssignments.map((a) => (a.id === id ? updatedAssignment : a));
 
   saveState({
     ...state,

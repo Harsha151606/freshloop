@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { demoEnabled } from '@/utils/supabase/config';
+import { pickupHold } from '@/lib/pickup';
 import {
   ArrowLeft,
   Clock,
@@ -13,31 +15,19 @@ import {
   ChevronRight,
   Target,
 } from 'lucide-react';
-import {
-  Card,
-  CardHeader,
-  CardContent,
-  CardFooter,
-  Badge,
-  Button,
-  Dialog,
-  Textarea,
-} from '@/components/ui';
+import { Card, CardHeader, CardContent, CardFooter, Badge, Button, Dialog, Textarea } from '@/components/ui';
 import { useFoodListings, useRescueRequests, useMounted, useCurrentUser } from '@/lib/hooks';
-import { getOrganization, updateRescueStatus } from '@/lib/store';
-import {
-  formatDateTime,
-  categoryLabel,
-  storageLabel,
-  statusLabel,
-  minutesFromNow,
-} from '@/lib/utils';
+import { getOrganization } from '@/lib/store';
+import { advanceRescue, useOperation } from '@/lib/operations';
+import { formatDateTime, categoryLabel, storageLabel, statusLabel, minutesFromNow } from '@/lib/utils';
+import { isPermittedRescueTransition } from '@/lib/auth-validation';
 import type { RescueStatus } from '@/lib/types';
 
 export default function RescueDetailsPage() {
   const params = useParams();
   const { user } = useCurrentUser();
   const mounted = useMounted();
+  const operation = useOperation();
   const allRescues = useRescueRequests();
   const allListings = useFoodListings();
 
@@ -71,7 +61,9 @@ export default function RescueDetailsPage() {
           <CardContent className="py-16 text-center">
             <AlertTriangle className="w-10 h-10 text-text-muted mx-auto mb-3" />
             <p className="text-lg font-semibold text-text">Rescue not found</p>
-            <p className="text-sm text-text-secondary mt-1">This rescue may have been removed or the link is invalid.</p>
+            <p className="text-sm text-text-secondary mt-1">
+              This rescue may have been removed or the link is invalid.
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -106,26 +98,48 @@ export default function RescueDetailsPage() {
     }
   };
 
-  const confirmAdvance = () => {
+  const confirmAdvance = async () => {
     if (!confirmDialog) return;
-    if (confirmDialog === 'pickup_scheduled') {
-      updateRescueStatus(rescue.id, 'pickup_scheduled', { volunteerId: user.id });
-    } else {
-      updateRescueStatus(rescue.id, confirmDialog);
-    }
-    setConfirmDialog(null);
+    if (
+      await operation.run(() =>
+        advanceRescue(
+          rescue.id,
+          confirmDialog,
+          user.role === 'volunteer' ? { volunteerId: user.id } : undefined
+        )
+      )
+    )
+      setConfirmDialog(null);
   };
 
-  const handleCancel = () => {
-    updateRescueStatus(rescue.id, 'cancelled', { cancellationReason: cancelReason || 'Cancelled by user' });
+  const handleCancel = async () => {
+    if (
+      !(await operation.run(() =>
+        advanceRescue(rescue.id, 'cancelled', {
+          cancellationReason: cancelReason || 'Cancelled by user',
+        })
+      ))
+    )
+      return;
     setCancelDialog(false);
     setCancelReason('');
   };
 
+  const allowed = (targetStatus: RescueStatus) =>
+    isPermittedRescueTransition({
+      role: user.role,
+      currentStatus: rescue.status,
+      targetStatus,
+      isAssignedVolunteer: rescue.volunteerId === user.id,
+      isListingDonor: listing.donorId === user.id,
+      isRecipient: rescue.recipientId === user.id,
+    }).permitted;
   const isCancelled = rescue.status === 'cancelled';
   const isDelivered = rescue.status === 'delivered';
-  const canCancel = !isCancelled && !isDelivered;
-  const next = nextStatus();
+  const canCancel = allowed('cancelled');
+  const candidate = nextStatus();
+  const hold = demoEnabled ? null : pickupHold(listing, rescue, recipientOrg);
+  const next = candidate && !hold && allowed(candidate) ? candidate : null;
 
   return (
     <div className="max-w-3xl mx-auto space-y-6 animate-fade-in">
@@ -147,13 +161,7 @@ export default function RescueDetailsPage() {
           </p>
         </div>
         <Badge
-          variant={
-            isCancelled
-              ? 'destructive'
-              : isDelivered
-                ? 'success'
-                : 'warning'
-          }
+          variant={isCancelled ? 'destructive' : isDelivered ? 'success' : 'warning'}
           className="text-sm py-1 px-3"
         >
           {statusLabel(rescue.status)}
@@ -219,12 +227,19 @@ export default function RescueDetailsPage() {
             </div>
           )}
         </CardContent>
-        {canCancel && (
+        {hold && (
+          <p role="status" className="px-5 pb-3 text-sm text-amber-800">
+            {hold}
+          </p>
+        )}
+        {(canCancel || next) && (
           <CardFooter className="justify-between">
-            <Button variant="destructive" size="sm" onClick={() => setCancelDialog(true)}>
-              <XCircle className="w-3.5 h-3.5" />
-              Cancel Rescue
-            </Button>
+            {canCancel && (
+              <Button variant="destructive" size="sm" onClick={() => setCancelDialog(true)}>
+                <XCircle className="w-3.5 h-3.5" />
+                Cancel Rescue
+              </Button>
+            )}
             {next && (
               <Button size="sm" onClick={handleAdvanceStatus}>
                 Mark as {statusLabel(next)}
@@ -265,12 +280,16 @@ export default function RescueDetailsPage() {
             <div>
               <p className="text-xs text-text-muted mb-1">Donor</p>
               <p className="font-medium text-text">{donorOrg?.name || 'Unknown'}</p>
-              <p className="text-xs text-text-secondary">{donorOrg?.address}, {donorOrg?.area}</p>
+              <p className="text-xs text-text-secondary">
+                {[donorOrg?.address, listing.pickupArea].filter(Boolean).join(', ')}
+              </p>
             </div>
             <div>
               <p className="text-xs text-text-muted mb-1">Recipient</p>
               <p className="font-medium text-text">{recipientOrg?.name || 'Unknown'}</p>
-              <p className="text-xs text-text-secondary">{recipientOrg?.address}, {recipientOrg?.area}</p>
+              <p className="text-xs text-text-secondary">
+                {[recipientOrg?.address, recipientOrg?.area].filter(Boolean).join(', ')}
+              </p>
             </div>
           </CardContent>
         </Card>
@@ -287,7 +306,7 @@ export default function RescueDetailsPage() {
         <CardContent>
           <p className="text-sm text-text-secondary">{rescue.matchExplanation}</p>
           <div className="mt-3 flex items-center gap-2 text-xs text-text-muted">
-            <Badge variant="outline">Score: {rescue.matchScore}%</Badge>
+            {rescue.matchScore > 0 && <Badge variant="outline">Score: {rescue.matchScore}%</Badge>}
           </div>
         </CardContent>
       </Card>
@@ -301,10 +320,14 @@ export default function RescueDetailsPage() {
           <div className="space-y-3">
             <TimelineItem time={rescue.createdAt} label="Rescue created" />
             {rescue.acceptedAt && <TimelineItem time={rescue.acceptedAt} label="Accepted by recipient" />}
-            {rescue.pickupScheduledAt && <TimelineItem time={rescue.pickupScheduledAt} label="Pickup scheduled" />}
+            {rescue.pickupScheduledAt && (
+              <TimelineItem time={rescue.pickupScheduledAt} label="Pickup scheduled" />
+            )}
             {rescue.collectedAt && <TimelineItem time={rescue.collectedAt} label="Food collected" />}
             {rescue.deliveredAt && <TimelineItem time={rescue.deliveredAt} label="Delivered successfully" />}
-            {rescue.cancelledAt && <TimelineItem time={rescue.cancelledAt} label="Rescue cancelled" isNegative />}
+            {rescue.cancelledAt && (
+              <TimelineItem time={rescue.cancelledAt} label="Rescue cancelled" isNegative />
+            )}
           </div>
         </CardContent>
       </Card>
@@ -319,7 +342,12 @@ export default function RescueDetailsPage() {
             <Button variant="outline" onClick={() => setCancelDialog(false)}>
               Keep Rescue
             </Button>
-            <Button variant="destructive" onClick={handleCancel}>
+            {operation.error && (
+              <p role="alert" className="text-red-700">
+                {operation.error}
+              </p>
+            )}
+            <Button variant="destructive" disabled={operation.pending} onClick={handleCancel}>
               Confirm Cancellation
             </Button>
           </>
@@ -331,6 +359,7 @@ export default function RescueDetailsPage() {
         <Textarea
           label="Reason (optional)"
           placeholder="Why is this rescue being cancelled?"
+          maxLength={500}
           value={cancelReason}
           onChange={(e) => setCancelReason(e.target.value)}
         />
@@ -346,29 +375,30 @@ export default function RescueDetailsPage() {
             <Button variant="outline" onClick={() => setConfirmDialog(null)}>
               Cancel
             </Button>
-            <Button onClick={confirmAdvance}>Confirm</Button>
+            {operation.error && (
+              <p role="alert" className="text-red-700">
+                {operation.error}
+              </p>
+            )}
+            <Button disabled={operation.pending} onClick={confirmAdvance}>
+              Confirm
+            </Button>
           </>
         }
       >
         <p className="text-sm text-text-secondary">
-          {confirmDialog === 'pickup_scheduled' && 'Confirm that a volunteer has been assigned and pickup is scheduled.'}
-          {confirmDialog === 'collected' && 'Confirm that the food has been physically collected from the donor.'}
-          {confirmDialog === 'delivered' && 'Confirm that the food has been delivered to the recipient. This will complete the rescue and record the impact.'}
+          {confirmDialog === 'pickup_scheduled' && 'Confirm that pickup has been scheduled.'}
+          {confirmDialog === 'collected' &&
+            'Confirm that the food has been physically collected from the donor.'}
+          {confirmDialog === 'delivered' &&
+            'Confirm that the food has been delivered to the recipient. This will complete the rescue and record the impact.'}
         </p>
       </Dialog>
     </div>
   );
 }
 
-function DetailRow({
-  label,
-  value,
-  highlight,
-}: {
-  label: string;
-  value: string;
-  highlight?: boolean;
-}) {
+function DetailRow({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
   return (
     <div className="flex justify-between">
       <span className="text-text-muted">{label}</span>
@@ -377,20 +407,10 @@ function DetailRow({
   );
 }
 
-function TimelineItem({
-  time,
-  label,
-  isNegative,
-}: {
-  time: string;
-  label: string;
-  isNegative?: boolean;
-}) {
+function TimelineItem({ time, label, isNegative }: { time: string; label: string; isNegative?: boolean }) {
   return (
     <div className="flex items-center gap-3">
-      <div
-        className={`w-2 h-2 rounded-full shrink-0 ${isNegative ? 'bg-red-400' : 'bg-forest-400'}`}
-      />
+      <div className={`w-2 h-2 rounded-full shrink-0 ${isNegative ? 'bg-red-400' : 'bg-forest-400'}`} />
       <div className="flex-1 flex items-center justify-between">
         <span className={`text-sm ${isNegative ? 'text-red-600' : 'text-text'}`}>{label}</span>
         <span className="text-xs text-text-muted">{formatDateTime(time)}</span>

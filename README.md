@@ -1,11 +1,53 @@
-FreshLoop
+# FreshLoop
 
-This is a Next.js project.
+FreshLoop coordinates surplus food donations, recipient claims, pickup assignments and delivery records. It uses the Next.js App Router, React, TypeScript, Supabase Auth and PostgreSQL. AI assistance is optional.
 
-Getting Started
+## Staging
 
-Run the development server in your terminal:
+See the [security review](SECURITY-REVIEW.md) for the latest changes and release checks.
 
+See [staging results and repeatable checks](STAGING.md) for the local browser suite and read-only staging checks. Environment files stay local. Apply all five migrations before pointing the live app at a database.
+
+## Run the sandbox
+
+Use Node.js 24 and npm. With no Supabase variables set, run the following commands from this directory.
+
+```sh
+npm ci
 npm run dev
+```
 
-Open http://localhost:3000 in your browser to view the application.
+Open [the demo selector](http://localhost:3000/demo) or [start directly as a donor](http://localhost:3000/demo?persona=donor). Post a listing as a donor, switch to a recipient to claim it, then switch to a volunteer to complete the pickup. These records stay in this browser. To build an isolated demo with the production compiler, set `NEXT_PUBLIC_DEMO_MODE=true` and leave both Supabase credentials empty.
+
+## Run with live accounts
+
+1. Follow [the deployment guide](DEPLOYMENT.md) to apply the schema in staging and configure Auth.
+2. Copy `.env.example` to `.env.local`. Set the public Supabase URL, publishable key and the exact application origin. Keep the demo flag off. Leave the Gemini key empty to use local rules.
+3. Run `npm run build` and `npm start`. Rebuild whenever public configuration changes. Use a separate Supabase project for each environment.
+
+Live records come from PostgreSQL. The browser keeps an in-memory snapshot of rows visible to the signed-in account. The dashboard reloads changed tables after a write, refreshes on refocus after 30 seconds, and includes a manual refresh control. Database transactions make the final decision when another user has already claimed the food.
+
+## Check a release
+
+```sh
+npm run typecheck
+npm run lint
+npm test
+npm audit --audit-level=high
+npm run build
+npm run smoke
+```
+
+The smoke command starts and stops a loopback server on port 3737. Use a live-mode build with the public placeholders from [the CI workflow](.github/workflows/quality.yml) for this check. No server secret is needed. The database test creates an in-memory PostgreSQL instance using PGlite, applies all migrations, and exercises the policies under simulated Supabase roles.
+
+## Code map
+
+| Area | Implementation |
+| --- | --- |
+| Session refresh, protected routes and script nonces | `src/proxy.ts`, `src/lib/server-auth.ts`, dashboard layouts |
+| Account data and writes | `src/lib/live-data.ts`, `src/lib/operations.ts`, `supabase/migrations/` |
+| Demo state and shared read selectors | `src/lib/store.ts` |
+| Ranking and matching | `src/lib/urgency-engine.ts`, `src/lib/matching-engine.ts` |
+| CSV drafts and AI briefings | `src/lib/ai-service.ts`, `src/lib/ai-server.ts`, `src/app/api/ai/` |
+
+See [release verification](VERIFICATION.md) for measured bundle sizes, test coverage and remaining rollout checks.

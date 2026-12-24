@@ -1,11 +1,10 @@
 'use client';
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import {
   getState,
   subscribe,
   getCurrentUser,
-  setCurrentUser as storeSetCurrentUser,
   getFoodListings,
   getRescueRequests,
   getImpactRecords,
@@ -13,45 +12,15 @@ import {
   getPickupAssignments,
   getUsers,
 } from './store';
-import type { DemoUser, AppState } from './types';
-import { useAuth } from './auth-context';
+import type { AppState } from './types';
 
 // Hook to subscribe to store changes
 function useStoreData<T>(selector: () => T): T {
-  return useSyncExternalStore(
-    subscribe,
-    selector,
-    selector
-  );
+  return useSyncExternalStore(subscribe, selector, selector);
 }
 
 export function useCurrentUser() {
-  const { user: authUser, isLoading: authLoading } = useAuth();
-  const storedUser = useStoreData(getCurrentUser);
-
-  // The sidebar uses Supabase Auth, while the original pages used only the
-  // demo store. Normalize both paths here so every dashboard page sees the
-  // same currently authenticated identity.
-  const user: DemoUser | null = authUser
-    ? {
-        id: authUser.id,
-        name: authUser.fullName,
-        email: authUser.email,
-        role: authUser.role,
-        organizationId: authUser.organizationId ?? '',
-        avatarInitials: authUser.avatarInitials,
-        organizationName: authUser.organizationName,
-        isDemo: authUser.isDemo,
-      }
-    : authLoading
-      ? null
-      : storedUser;
-
-  const setUser = useCallback((u: DemoUser | null) => {
-    storeSetCurrentUser(u);
-  }, []);
-
-  return { user, setUser };
+  return { user: useStoreData(getCurrentUser) };
 }
 
 export function useFoodListings() {

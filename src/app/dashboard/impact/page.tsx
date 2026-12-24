@@ -1,32 +1,48 @@
 'use client';
 
+import { PagedList } from '@/components/paged-list';
+
 import { useMemo } from 'react';
-import {
-  BarChart3,
-  Leaf as LeafIcon,
-  Utensils,
-  Weight,
-  CheckCircle2,
-  Info,
-} from 'lucide-react';
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-} from 'recharts';
+import { BarChart3, Leaf as LeafIcon, Utensils, Weight, CheckCircle2, Info } from 'lucide-react';
 import { Card, CardHeader, CardContent, StatCard, Badge, EmptyState } from '@/components/ui';
 import { useImpactRecords, useOrganizations, useMounted, useRescueRequests } from '@/lib/hooks';
 import { useAuth } from '@/lib/auth-context';
-import { categoryLabel } from '@/lib/utils';
+import { categoryLabel, formatDate } from '@/lib/utils';
 
-const CHART_COLORS = ['#166429', '#3d9a4f', '#6bb87a', '#a8d630', '#c0e45c', '#edf8c8', '#d4ead7'];
+function Breakdown({ title, data }: { title: string; data: { name: string; value: number }[] }) {
+  const max = data.reduce((highest, row) => Math.max(highest, row.value), 0);
+  return (
+    <Card>
+      <CardHeader>
+        <h2 className="text-base font-semibold text-text">{title}</h2>
+      </CardHeader>
+      <CardContent>
+        {max === 0 ? (
+          <p className="text-sm text-text-muted">No deliveries by weight yet.</p>
+        ) : (
+          <ul className="space-y-4 max-h-72 overflow-auto pr-2">
+            {data.map(({ name, value }, index) => (
+              <li key={index} className="space-y-1.5">
+                <div className="flex items-baseline justify-between gap-4 text-sm">
+                  <span className="truncate text-text-secondary" title={name}>
+                    {name}
+                  </span>
+                  <strong className="whitespace-nowrap tabular-nums">{value.toLocaleString()} kg</strong>
+                </div>
+                <div aria-hidden="true" className="h-2 rounded-full bg-forest-50">
+                  <div
+                    className="h-full rounded-full bg-forest-600"
+                    style={{ width: (100 * value) / max + '%' }}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
 
 export default function ImpactPage() {
   const allImpacts = useImpactRecords();
@@ -62,58 +78,35 @@ export default function ImpactPage() {
       return allImpacts.filter((impact) => completedRescueIds.has(impact.rescueRequestId));
     }
 
-    // Do not present seeded demo transactions as verified live impact.
-    return [];
+    return user.role === 'admin' ? allImpacts : [];
   }, [allImpacts, rescues, user, isDemo]);
 
   const summary = useMemo(() => {
-    const totalKg = impacts.reduce((s, i) => s + i.quantityKg, 0);
-    const totalMeals = impacts.reduce((s, i) => s + i.estimatedMeals, 0);
-    const totalCO2 = impacts.reduce((s, i) => s + i.estimatedCO2SavedKg, 0);
-
-    // By category
-    const byCategory = Object.entries(
-      impacts.reduce(
-        (acc, i) => {
-          acc[i.category] = (acc[i.category] || 0) + i.quantityKg;
-          return acc;
-        },
-        {} as Record<string, number>
-      )
-    ).map(([key, value]) => ({
-      name: categoryLabel(key),
-      value: Math.round(value * 10) / 10,
-    }));
-
-    // By recipient org
-    const byRecipient = Object.entries(
-      impacts.reduce(
-        (acc, i) => {
-          acc[i.recipientOrgId] = (acc[i.recipientOrgId] || 0) + i.quantityKg;
-          return acc;
-        },
-        {} as Record<string, number>
-      )
-    ).map(([orgId, value]) => ({
-      name: orgs.find((o) => o.id === orgId)?.name || orgId,
-      value: Math.round(value * 10) / 10,
-    }));
-
-    // By donor org
-    const byDonor = Object.entries(
-      impacts.reduce(
-        (acc, i) => {
-          acc[i.donorOrgId] = (acc[i.donorOrgId] || 0) + i.quantityKg;
-          return acc;
-        },
-        {} as Record<string, number>
-      )
-    ).map(([orgId, value]) => ({
-      name: orgs.find((o) => o.id === orgId)?.name || orgId,
-      value: Math.round(value * 10) / 10,
-    }));
-
-    return { totalKg, totalMeals, totalCO2, byCategory, byRecipient, byDonor };
+    const names = new Map(orgs.map((org) => [org.id, org.name]));
+    const category = new Map<string, number>();
+    const donor = new Map<string, number>();
+    let totalKg = 0,
+      totalMeals = 0,
+      totalCO2 = 0;
+    for (const row of impacts) {
+      if (row.unit && row.unit !== 'kg') continue;
+      totalKg += row.quantityKg;
+      totalMeals += row.estimatedMeals;
+      totalCO2 += row.estimatedCO2SavedKg;
+      category.set(row.category, (category.get(row.category) ?? 0) + row.quantityKg);
+      donor.set(row.donorOrgId, (donor.get(row.donorOrgId) ?? 0) + row.quantityKg);
+    }
+    const rows = (counts: Map<string, number>, label: (id: string) => string) =>
+      Array.from(counts, ([key, value]) => ({ name: label(key), value: Number(value.toFixed(2)) })).sort(
+        (a, b) => b.value - a.value
+      );
+    return {
+      totalKg: Number(totalKg.toFixed(2)),
+      totalMeals,
+      totalCO2: Number(totalCO2.toFixed(1)),
+      byCategory: rows(category, categoryLabel),
+      byDonor: rows(donor, (id) => names.get(id) || 'Donor'),
+    };
   }, [impacts, orgs]);
 
   if (!mounted) return null;
@@ -133,17 +126,13 @@ export default function ImpactPage() {
         <p className="text-xs text-forest-700">
           {isDemo
             ? 'Demo Mode: These figures are derived from simulated transactions and do not represent verified real-world impact. Meal and CO₂ estimates use standard conversion factors.'
-            : 'This report is scoped to your account and counts only delivered rescues linked to your organization or volunteer assignments. In this build, operational records are stored in this browser and are not yet shared across devices or separate users.'}
+            : 'This report includes completed rescues visible to your account. Weight, meal and emissions estimates use only deliveries measured in kilograms.'}
         </p>
       </div>
 
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          label="Total Rescues"
-          value={impacts.length}
-          icon={<CheckCircle2 className="w-5 h-5" />}
-        />
+        <StatCard label="Total Rescues" value={impacts.length} icon={<CheckCircle2 className="w-5 h-5" />} />
         <StatCard
           label="Food Rescued"
           value={`${summary.totalKg} kg`}
@@ -175,75 +164,8 @@ export default function ImpactPage() {
         <>
           {/* Charts */}
           <div className="grid md:grid-cols-2 gap-4">
-            {/* By Category */}
-            <Card>
-              <CardHeader>
-                <h2 className="text-base font-semibold text-text">Food Rescued by Category</h2>
-              </CardHeader>
-              <CardContent>
-                <div className="h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={summary.byCategory}
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={50}
-                        outerRadius={80}
-                        dataKey="value"
-                        label={({ name, value }) => `${name}: ${value}kg`}
-                        labelLine={false}
-                      >
-                        {summary.byCategory.map((_, index) => (
-                          <Cell
-                            key={`cell-${index}`}
-                            fill={CHART_COLORS[index % CHART_COLORS.length]}
-                          />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        contentStyle={{
-                          borderRadius: '8px',
-                          border: '1px solid #e5e2db',
-                          boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
-                        }}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* By Donor */}
-            <Card>
-              <CardHeader>
-                <h2 className="text-base font-semibold text-text">Contributions by Donor</h2>
-              </CardHeader>
-              <CardContent>
-                <div className="h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={summary.byDonor} layout="vertical">
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f0ede6" />
-                      <XAxis type="number" unit=" kg" tick={{ fontSize: 12, fill: '#5c5c57' }} />
-                      <YAxis
-                        dataKey="name"
-                        type="category"
-                        width={120}
-                        tick={{ fontSize: 11, fill: '#5c5c57' }}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          borderRadius: '8px',
-                          border: '1px solid #e5e2db',
-                          boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
-                        }}
-                      />
-                      <Bar dataKey="value" fill="#166429" radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </CardContent>
-            </Card>
+            <Breakdown title="Food Rescued by Category" data={summary.byCategory} />
+            <Breakdown title="Contributions by Donor" data={summary.byDonor} />
           </div>
 
           {/* Recent rescues */}
@@ -252,38 +174,56 @@ export default function ImpactPage() {
               <h2 className="text-base font-semibold text-text">Completed Rescues</h2>
             </CardHeader>
             <CardContent>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border-subtle">
-                      <th className="text-left py-2 px-3 text-xs font-medium text-text-muted">Food</th>
-                      <th className="text-left py-2 px-3 text-xs font-medium text-text-muted">Category</th>
-                      <th className="text-right py-2 px-3 text-xs font-medium text-text-muted">Quantity</th>
-                      <th className="text-right py-2 px-3 text-xs font-medium text-text-muted">Meals</th>
-                      <th className="text-right py-2 px-3 text-xs font-medium text-text-muted">CO₂ Saved</th>
-                      <th className="text-left py-2 px-3 text-xs font-medium text-text-muted">Completed</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {impacts.map((impact) => (
-                      <tr key={impact.id} className="border-b border-border-subtle last:border-0">
-                        <td className="py-2.5 px-3 font-medium text-text">{impact.foodName}</td>
-                        <td className="py-2.5 px-3 text-text-secondary">
-                          <Badge variant="outline" className="text-[10px]">
-                            {categoryLabel(impact.category)}
-                          </Badge>
-                        </td>
-                        <td className="py-2.5 px-3 text-right text-text">{impact.quantityKg} kg</td>
-                        <td className="py-2.5 px-3 text-right text-text">{impact.estimatedMeals}</td>
-                        <td className="py-2.5 px-3 text-right text-forest-600">{impact.estimatedCO2SavedKg} kg</td>
-                        <td className="py-2.5 px-3 text-text-muted text-xs">
-                          {new Date(impact.completedAt).toLocaleDateString()}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <PagedList items={impacts} size={25} label="Completed rescue pages">
+                {(rows) => (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b border-border-subtle">
+                          <th className="text-left py-2 px-3 text-xs font-medium text-text-muted">Food</th>
+                          <th className="text-left py-2 px-3 text-xs font-medium text-text-muted">
+                            Category
+                          </th>
+                          <th className="text-right py-2 px-3 text-xs font-medium text-text-muted">
+                            Quantity
+                          </th>
+                          <th className="text-right py-2 px-3 text-xs font-medium text-text-muted">Meals</th>
+                          <th className="text-right py-2 px-3 text-xs font-medium text-text-muted">
+                            CO₂ Saved
+                          </th>
+                          <th className="text-left py-2 px-3 text-xs font-medium text-text-muted">
+                            Completed
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((impact) => (
+                          <tr key={impact.id} className="border-b border-border-subtle last:border-0">
+                            <td className="py-2.5 px-3 font-medium text-text">{impact.foodName}</td>
+                            <td className="py-2.5 px-3 text-text-secondary">
+                              <Badge variant="outline" className="text-[10px]">
+                                {categoryLabel(impact.category)}
+                              </Badge>
+                            </td>
+                            <td className="py-2.5 px-3 text-right text-text">
+                              {impact.quantity ?? impact.quantityKg} {impact.unit ?? 'kg'}
+                            </td>
+                            <td className="py-2.5 px-3 text-right text-text">
+                              {impact.unit && impact.unit !== 'kg' ? '—' : impact.estimatedMeals}
+                            </td>
+                            <td className="py-2.5 px-3 text-right text-forest-600">
+                              {impact.unit && impact.unit !== 'kg' ? '—' : impact.estimatedCO2SavedKg + ' kg'}
+                            </td>
+                            <td className="py-2.5 px-3 text-text-muted text-xs">
+                              {formatDate(impact.completedAt)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </PagedList>
             </CardContent>
           </Card>
         </>

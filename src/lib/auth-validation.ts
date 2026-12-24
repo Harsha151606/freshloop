@@ -70,7 +70,10 @@ export function validateRegistration(input: RegisterInput): ValidationResult {
   }
 
   // Organization name required for donor and recipient
-  if ((input.role === 'donor' || input.role === 'recipient') && (!input.organizationName || input.organizationName.trim().length < 2)) {
+  if (
+    (input.role === 'donor' || input.role === 'recipient') &&
+    (!input.organizationName || input.organizationName.trim().length < 2)
+  ) {
     errors.organizationName = 'Organization or business name is required for donors and recipients';
   }
 
@@ -83,24 +86,21 @@ export function validateRegistration(input: RegisterInput): ValidationResult {
 // Route permission matrix
 export const ROLE_ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
   '/dashboard': ['donor', 'recipient', 'volunteer', 'admin'],
-  '/dashboard/add-food': ['donor', 'admin'],
-  '/dashboard/opportunities': ['recipient', 'admin'],
+  '/dashboard/add-food': ['donor'],
+  '/dashboard/opportunities': ['recipient'],
   '/dashboard/decision-room': ['donor', 'recipient', 'volunteer', 'admin'],
-  '/dashboard/volunteer': ['volunteer', 'admin'],
+  '/dashboard/volunteer': ['volunteer'],
   '/dashboard/impact': ['donor', 'recipient', 'volunteer', 'admin'],
   '/dashboard/settings': ['donor', 'recipient', 'volunteer', 'admin'],
   '/dashboard/admin': ['admin'],
 };
 
-export function isAuthorizedForRoute(role: UserRole, pathname: string): boolean {
-  // Sort routes by length descending so subroutes like /dashboard/opportunities
-  // take precedence over parent routes like /dashboard
-  const sortedEntries = Object.entries(ROLE_ROUTE_PERMISSIONS).sort(
-    (a, b) => b[0].length - a[0].length
-  );
+const routeEntries = Object.entries(ROLE_ROUTE_PERMISSIONS).sort(([a], [b]) => b.length - a.length);
 
-  for (const [route, allowedRoles] of sortedEntries) {
+export function isAuthorizedForRoute(role: UserRole, pathname: string, sandbox = false): boolean {
+  for (const [route, allowedRoles] of routeEntries) {
     if (pathname === route || pathname.startsWith(route + '/')) {
+      if (sandbox && role === 'admin') return true;
       return allowedRoles.includes(role);
     }
   }
@@ -123,19 +123,18 @@ export function isPermittedRescueTransition({
   isListingDonor?: boolean;
   isRecipient?: boolean;
 }): { permitted: boolean; reason?: string } {
-  if (role === 'admin') {
-    return { permitted: true };
-  }
-
   // Cancellations
   if (targetStatus === 'cancelled') {
-    if (currentStatus === 'delivered' || currentStatus === 'cancelled') {
+    if (currentStatus !== 'accepted' && currentStatus !== 'pickup_scheduled') {
       return { permitted: false, reason: `Cannot cancel a rescue that is already ${currentStatus}` };
     }
-    if (isRecipient || isListingDonor || isAssignedVolunteer) {
+    if (role === 'admin' || isRecipient || isListingDonor || isAssignedVolunteer) {
       return { permitted: true };
     }
-    return { permitted: false, reason: 'Only the recipient, donor, or assigned volunteer can cancel this rescue' };
+    return {
+      permitted: false,
+      reason: 'Only the recipient, donor, or assigned volunteer can cancel this rescue',
+    };
   }
 
   // Forward lifecycle transitions
@@ -163,7 +162,10 @@ export function isPermittedRescueTransition({
     if (isRecipient) {
       return { permitted: true };
     }
-    return { permitted: false, reason: 'Only the assigned volunteer or recipient can confirm final handover' };
+    return {
+      permitted: false,
+      reason: 'Only the assigned volunteer or recipient can confirm final handover',
+    };
   }
 
   return {

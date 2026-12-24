@@ -1,30 +1,22 @@
-import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { createClient } from '@/utils/supabase/server';
+import { configured } from '@/utils/supabase/config';
 
-export async function GET(request: NextRequest) {
-  const { searchParams, origin } = new URL(request.url);
-  const code = searchParams.get('code');
-  const next = searchParams.get('next') ?? '/dashboard';
-
-  if (code) {
-    const cookieStore = await cookies();
-    const supabase = createClient(cookieStore);
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-
-    if (!error) {
-      const forwardedHost = request.headers.get('x-forwarded-host');
-      const isLocalEnv = process.env.NODE_ENV === 'development';
-      if (isLocalEnv) {
-        return NextResponse.redirect(`${origin}${next}`);
-      } else if (forwardedHost) {
-        return NextResponse.redirect(`https://${forwardedHost}${next}`);
-      } else {
-        return NextResponse.redirect(`${origin}${next}`);
-      }
-    }
+// A relative Location keeps redirects on the browser's origin, including behind a proxy.
+export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const code = params.get('code');
+  let location = '/login?error=auth-code-error';
+  if (configured && code && code.length <= 2048) {
+    const { error } = await createClient(await cookies()).auth.exchangeCodeForSession(code);
+    if (!error) location = params.get('next') === '/reset-password' ? '/reset-password' : '/dashboard';
   }
-
-  // Return the user to an error page or login with instructions
-  return NextResponse.redirect(`${origin}/login?error=auth-code-error`);
+  return new Response(null, {
+    status: 303,
+    headers: {
+      Location: location,
+      'Cache-Control': 'private, no-store',
+      'Referrer-Policy': 'no-referrer',
+    },
+  });
 }

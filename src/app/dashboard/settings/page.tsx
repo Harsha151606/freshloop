@@ -2,23 +2,8 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import {
-  RotateCcw,
-  AlertTriangle,
-  User,
-  Building2,
-  Info,
-  CheckCircle2,
-  Sparkles,
-} from 'lucide-react';
-import {
-  Card,
-  CardHeader,
-  CardContent,
-  Button,
-  Badge,
-  Dialog,
-} from '@/components/ui';
+import { RotateCcw, AlertTriangle, User, Building2, Info, CheckCircle2, Sparkles } from 'lucide-react';
+import { Card, CardHeader, CardContent, Button, Badge, Dialog } from '@/components/ui';
 import { useCurrentUser, useMounted } from '@/lib/hooks';
 import { useAuth } from '@/lib/auth-context';
 import { getOrganization, resetDemo } from '@/lib/store';
@@ -49,7 +34,9 @@ export default function SettingsPage() {
       <div>
         <h1 className="text-2xl font-bold text-text">Settings</h1>
         <p className="text-sm text-text-secondary mt-1">
-          {isDemo ? 'Demo configuration and controls.' : 'Your signed-in account details and available settings.'}
+          {isDemo
+            ? 'Demo configuration and controls.'
+            : 'Your signed-in account details and available settings.'}
         </p>
       </div>
 
@@ -69,7 +56,9 @@ export default function SettingsPage() {
             <div>
               <p className="font-semibold text-text">{user.name}</p>
               <p className="text-sm text-text-secondary">{user.email}</p>
-              <Badge variant="success" className="mt-1 capitalize">{user.role}</Badge>
+              <Badge variant="success" className="mt-1 capitalize">
+                {user.role}
+              </Badge>
             </div>
           </div>
         </CardContent>
@@ -95,7 +84,9 @@ export default function SettingsPage() {
             </div>
             <div className="flex justify-between">
               <span className="text-text-muted">Area</span>
-              <span className="text-text">{org.area}, {org.city}</span>
+              <span className="text-text">
+                {org.area}, {org.city}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-text-muted">Hours</span>
@@ -123,11 +114,10 @@ export default function SettingsPage() {
           <div className="flex items-start gap-3 p-3 bg-amber-50 border border-amber-200 rounded-[var(--radius-md)]">
             <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <div>
-              <p className="text-sm font-medium text-amber-700">AI Not Configured</p>
+              <p className="text-sm font-medium text-amber-700">Review AI suggestions</p>
               <p className="text-xs text-amber-600 mt-0.5">
-                Gemini API key is not set. AI features (priority explanation, CSV extraction) use
-                deterministic fallback logic. Set <code className="bg-amber-100 px-1 py-0.5 rounded text-[10px]">GEMINI_API_KEY</code> in
-                your environment to enable AI-powered features.
+                Priority summaries and CSV imports use built-in rules when AI is unavailable. Check every
+                listing before posting, especially allergens, storage and pickup dates.
               </p>
             </div>
           </div>
@@ -137,62 +127,62 @@ export default function SettingsPage() {
       {isDemo && (
         <>
           {/* Demo Reset */}
-      <Card className="border-red-200">
-        <CardHeader>
-          <div className="flex items-center gap-2">
-            <RotateCcw className="w-4.5 h-4.5 text-red-500" />
-            <h2 className="text-base font-semibold text-text">Reset Demo</h2>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-text-secondary mb-4">
-            Reset all demo data to its initial state. This will clear all food listings, rescue
-            requests, and impact records you have created during this session.
-          </p>
-          <Button variant="destructive" onClick={() => setResetDialog(true)}>
-            <RotateCcw className="w-4 h-4" />
-            Reset All Demo Data
-          </Button>
-        </CardContent>
-      </Card>
-
-      {/* Reset Dialog */}
-      <Dialog
-        open={resetDialog}
-        onClose={() => setResetDialog(false)}
-        title="Reset Demo Data"
-        footer={
-          resetComplete ? null : (
-            <>
-              <Button variant="outline" onClick={() => setResetDialog(false)}>
-                Cancel
-              </Button>
-              <Button variant="destructive" onClick={handleReset}>
-                <RotateCcw className="w-4 h-4" />
-                Confirm Reset
-              </Button>
-            </>
-          )
-        }
-      >
-        {resetComplete ? (
-          <div className="text-center py-4">
-            <CheckCircle2 className="w-12 h-12 text-forest-500 mx-auto mb-3" />
-            <p className="text-sm font-medium text-text">Demo data has been reset.</p>
-            <p className="text-xs text-text-muted mt-1">Redirecting to demo selector...</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="flex gap-2 p-3 bg-red-50 border border-red-200 rounded-[var(--radius-md)]">
-              <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-              <p className="text-sm text-red-700">
-                This will permanently delete all data created in this demo session and restore the
-                initial seed data. This action cannot be undone.
+          <Card className="border-red-200">
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <RotateCcw className="w-4.5 h-4.5 text-red-500" />
+                <h2 className="text-base font-semibold text-text">Reset Demo</h2>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-text-secondary mb-4">
+                Reset all demo data to its initial state. This will clear all food listings, rescue requests,
+                and impact records you have created during this session.
               </p>
-            </div>
-          </div>
-        )}
-      </Dialog>
+              <Button variant="destructive" onClick={() => setResetDialog(true)}>
+                <RotateCcw className="w-4 h-4" />
+                Reset All Demo Data
+              </Button>
+            </CardContent>
+          </Card>
+
+          {/* Reset Dialog */}
+          <Dialog
+            open={resetDialog}
+            onClose={() => setResetDialog(false)}
+            title="Reset Demo Data"
+            footer={
+              resetComplete ? null : (
+                <>
+                  <Button variant="outline" onClick={() => setResetDialog(false)}>
+                    Cancel
+                  </Button>
+                  <Button variant="destructive" onClick={handleReset}>
+                    <RotateCcw className="w-4 h-4" />
+                    Confirm Reset
+                  </Button>
+                </>
+              )
+            }
+          >
+            {resetComplete ? (
+              <div className="text-center py-4">
+                <CheckCircle2 className="w-12 h-12 text-forest-500 mx-auto mb-3" />
+                <p className="text-sm font-medium text-text">Demo data has been reset.</p>
+                <p className="text-xs text-text-muted mt-1">Redirecting to demo selector...</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex gap-2 p-3 bg-red-50 border border-red-200 rounded-[var(--radius-md)]">
+                  <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                  <p className="text-sm text-red-700">
+                    This will permanently delete all data created in this demo session and restore the initial
+                    seed data. This action cannot be undone.
+                  </p>
+                </div>
+              </div>
+            )}
+          </Dialog>
         </>
       )}
     </div>

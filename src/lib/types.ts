@@ -44,10 +44,10 @@ export interface Organization {
   id: string;
   name: string;
   type: 'restaurant' | 'grocery' | 'caterer' | 'hostel' | 'ngo' | 'community_kitchen' | 'food_bank';
-  address: string;
+  address?: string;
   area: string;
   city: string;
-  contactPhone: string;
+  contactPhone?: string;
   categories: FoodCategory[];
   storageCapabilities: StorageRequirement[];
   maxCapacityKg: number;
@@ -118,6 +118,8 @@ export interface ImpactRecord {
   recipientOrgId: string;
   foodName: string;
   category: FoodCategory;
+  quantity?: number;
+  unit?: string;
   quantityKg: number;
   estimatedMeals: number;
   estimatedCO2SavedKg: number;

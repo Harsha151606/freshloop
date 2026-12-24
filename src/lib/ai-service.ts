@@ -1,134 +1,157 @@
-// ──────────────────────────────────────────────
-// FreshLoop AI — AI Service Interface
-// ──────────────────────────────────────────────
-// Server-side AI service for Gemini integration.
-// Falls back to deterministic logic when no API
-// key is configured.
+import { demoEnabled } from '@/utils/supabase/config';
+import type { AIPriorityExplanation, FoodListing } from './types';
 
-import type { FoodListing, AIPriorityExplanation } from './types';
+export interface PriorityItem {
+  foodName: string;
+  urgencyScore: number;
+  reasons: string[];
+  timeRemaining: number;
+}
 
-export function isAIAvailable(): boolean {
-  // Returns true if server environment or API is reachable
-  return true;
+export function explainLocally(listings: PriorityItem[]): AIPriorityExplanation {
+  const details = listings
+    .slice(0, 5)
+    .map((l, i) => `${i + 1}. ${l.foodName} (urgency ${l.urgencyScore}/100, ${l.timeRemaining} min left)`)
+    .join('\n');
+  return {
+    summary: listings.length
+      ? `${listings.length} listings ranked by urgency.`
+      : 'No active listings to prioritize.',
+    details: details || 'New listings will be ranked by pickup deadline, quantity and storage requirements.',
+    isAIGenerated: false,
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+async function request(path: string, body: unknown, signal?: AbortSignal) {
+  if (demoEnabled || typeof window === 'undefined') return null;
+  try {
+    const timeout = AbortSignal.timeout(12000);
+    const res = await fetch('/api/ai/' + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function generatePriorityExplanation(
-  listings: { foodName: string; urgencyScore: number; reasons: string[]; timeRemaining: number }[]
+  listings: PriorityItem[],
+  signal?: AbortSignal
 ): Promise<AIPriorityExplanation> {
-  // If in browser, call server-side API route for secure Gemini processing
-  if (typeof window !== 'undefined') {
-    try {
-      const res = await fetch('/api/ai/explain', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ listings }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        return {
-          summary: data.summary,
-          details: data.details,
-          generatedAt: data.generatedAt || new Date().toISOString(),
-          isAIGenerated: Boolean(data.isAIGenerated),
-        };
-      }
-    } catch {
-      // Fall through to deterministic fallback
-    }
-  }
-
-  // Deterministic fallback
-  const topItems = listings
-    .slice(0, 5)
-    .map((l, i) => `${i + 1}. ${l.foodName} (urgency: ${l.urgencyScore}/100, ${l.timeRemaining}min left)`)
-    .join('\n');
-
-  return {
-    summary: `${listings.length} listings ranked by urgency. Top priority items need immediate rescue based on time sensitivity, quantity, and perishability.`,
-    details: `Priority ranking (deterministic — AI standby):\n\n${topItems}\n\nRanking factors: safe pickup deadline, quantity available, storage perishability, and preparation age. Items with hot-holding requirements or under 1 hour remaining receive highest priority.`,
-    generatedAt: new Date().toISOString(),
-    isAIGenerated: false,
-  };
+  if (!listings.length) return explainLocally([]);
+  const items = listings.slice(0, 10);
+  return (await request('explain', { listings: items }, signal)) ?? explainLocally(items);
 }
 
-export async function extractFoodListingsFromCSV(
-  csvContent: string
-): Promise<{
+export const categories = [
+  'prepared_meals',
+  'bakery',
+  'dairy',
+  'produce',
+  'packaged',
+  'beverages',
+  'frozen',
+  'other',
+] as const;
+export const units = ['kg', 'litres', 'pieces', 'portions', 'packs'] as const;
+export const storage = ['ambient', 'refrigerated', 'frozen', 'hot_holding'] as const;
+export interface Extraction {
   candidates: Partial<FoodListing>[];
   confidence: number;
   warnings: string[];
-}> {
-  // Call secure server-side endpoint if in browser
-  if (typeof window !== 'undefined') {
-    try {
-      const res = await fetch('/api/ai/extract', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: csvContent }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.candidates) && data.candidates.length > 0) {
-          return {
-            candidates: data.candidates,
-            confidence: data.confidence ?? 0.85,
-            warnings: Array.isArray(data.warnings) ? data.warnings : [],
-          };
-        }
-      }
-    } catch {
-      // Fall through to local CSV parser
-    }
-  }
-
-  return parseCSVManually(csvContent);
 }
 
-function parseCSVManually(csvContent: string): {
-  candidates: Partial<FoodListing>[];
-  confidence: number;
-  warnings: string[];
-} {
+export async function extractFoodListingsFromCSV(content: string): Promise<Extraction> {
+  if (content.length > 4000)
+    return { candidates: [], confidence: 0, warnings: ['Limit the import to 4,000 characters.'] };
+  return (await request('extract', { content })) ?? parseCSVManually(content);
+}
+
+// Single-line CSV records including quoted commas and escaped double quotes.
+function cells(line: string): string[] {
+  const values: string[] = [];
+  let cell = '',
+    quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '"') {
+      if (quoted && line[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else quoted = !quoted;
+    } else if (!quoted && line[i] === ',') {
+      values.push(cell.trim());
+      cell = '';
+    } else cell += line[i];
+  }
+  return quoted ? [] : [...values, cell.trim()];
+}
+
+export function parseCSVManually(content: string): Extraction {
+  const [header, ...rows] = content.trim().split(/\r?\n/);
+  const headers = cells(header).map((field) => field.toLowerCase().replace(/\s+/g, '_'));
+  const groups = [
+    ['name', 'food_name', 'food', 'item'],
+    ['qty', 'quantity'],
+    ['storage', 'storage_requirement'],
+    ['unit'],
+    ['allergens'],
+  ];
+  if (
+    !headers.length ||
+    new Set(headers).size !== headers.length ||
+    groups.some((group) => headers.filter((h) => group.includes(h)).length > 1)
+  ) {
+    return { candidates: [], confidence: 0, warnings: ['Use one unambiguous header per column.'] };
+  }
+  const candidates: Extraction['candidates'] = [];
   const warnings: string[] = [];
-  const lines = csvContent.trim().split('\n');
-
-  if (lines.length < 2) {
-    return { candidates: [], confidence: 0, warnings: ['CSV appears to be empty or has no data rows.'] };
-  }
-
-  const headers = lines[0].split(',').map((h) => h.trim().toLowerCase());
-  const candidates: Partial<FoodListing>[] = [];
-
-  for (let i = 1; i < lines.length; i++) {
-    const values = lines[i].split(',').map((v) => v.trim());
-    if (values.length < 2) continue;
-
-    const row: Record<string, string> = {};
-    headers.forEach((h, idx) => {
-      row[h] = values[idx] || '';
-    });
-
+  if (rows.length > 50) warnings.push('Only the first 50 rows were read.');
+  for (const [index, line] of rows.slice(0, 50).entries()) {
+    const data = cells(line);
+    const get = (...keys: string[]) => data[headers.findIndex((h) => keys.includes(h))] || '';
+    const foodName = get('name', 'food_name', 'food', 'item');
+    const amount = get('quantity', 'qty');
+    const quantity = Number(amount);
+    const requirement = storage.find(
+      (s) => s === get('storage', 'storage_requirement').toLowerCase().replace(/\s+/g, '_')
+    );
+    const unit = units.find((u) => u === get('unit').toLowerCase());
+    if (
+      data.length !== headers.length ||
+      !/^(?:[0-9]+(?:\.[0-9]{1,2})?|\.[0-9]{1,2})$/.test(amount) ||
+      !foodName ||
+      foodName.length > 120 ||
+      (!unit && get('unit')) ||
+      !(quantity > 0 && quantity <= 1000000) ||
+      Number(quantity.toFixed(2)) !== quantity
+    ) {
+      warnings.push('Skipped invalid row ' + (index + 2) + '.');
+      continue;
+    }
+    if (!unit || !requirement) warnings.push('Confirm unit and storage for row ' + (index + 2) + '.');
     candidates.push({
-      foodName: row['name'] || row['food_name'] || row['item'] || row['food'] || `Item ${i}`,
-      category: 'other',
-      quantity: parseFloat(row['quantity'] || row['qty'] || '1') || 1,
-      unit: row['unit'] || 'kg',
-      storageRequirement: 'ambient',
-      allergens: row['allergens'] ? row['allergens'].split(';').map((a) => a.trim()) : [],
-      description: row['description'] || row['desc'] || '',
-      pickupArea: row['area'] || row['location'] || row['pickup_area'] || '',
+      foodName,
+      quantity,
+      unit,
+      category: categories.find((c) => c === get('category').toLowerCase().replace(/\s+/g, '_')) ?? 'other',
+      storageRequirement: requirement,
+      allergens: get('allergens')
+        .split(';')
+        .map((a) => a.trim())
+        .filter(Boolean),
+      pickupArea: get('area', 'location', 'pickup_area'),
+      description: get('description', 'desc'),
     });
   }
-
-  if (candidates.length === 0) {
-    warnings.push('No valid food items could be extracted from the CSV.');
-  } else {
-    warnings.push('Parsed using basic CSV parser (AI unavailable). Please review all fields carefully.');
-  }
-
-  return {
-    candidates,
-    confidence: 0.5,
-    warnings,
-  };
+  warnings.push(
+    candidates.length
+      ? 'CSV parsed with local rules. Check all fields before posting.'
+      : 'Include a header with name and quantity, followed by at least one valid food row.'
+  );
+  return { candidates, confidence: candidates.length ? 0.5 : 0, warnings };
 }

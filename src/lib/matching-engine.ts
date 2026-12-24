@@ -10,23 +10,21 @@ import { categoryLabel, getSafeDate } from './utils';
 
 // Simple area-based distance heuristic (km)
 const AREA_DISTANCES: Record<string, Record<string, number>> = {
-  'Indiranagar': { 'Koramangala': 4.2, 'Jayanagar': 7.5, 'Whitefield': 14, 'MG Road': 3, 'HSR Layout': 6 },
-  'MG Road': { 'Koramangala': 5, 'Jayanagar': 6, 'Whitefield': 16, 'Indiranagar': 3, 'HSR Layout': 7 },
-  'HSR Layout': { 'Koramangala': 3, 'Jayanagar': 5, 'Whitefield': 12, 'Indiranagar': 6, 'MG Road': 7 },
-  'Koramangala': { 'Indiranagar': 4.2, 'Jayanagar': 4, 'Whitefield': 15, 'MG Road': 5, 'HSR Layout': 3 },
-  'Jayanagar': { 'Indiranagar': 7.5, 'Koramangala': 4, 'Whitefield': 18, 'MG Road': 6, 'HSR Layout': 5 },
-  'Whitefield': { 'Indiranagar': 14, 'Koramangala': 15, 'Jayanagar': 18, 'MG Road': 16, 'HSR Layout': 12 },
+  Indiranagar: { Koramangala: 4.2, Jayanagar: 7.5, Whitefield: 14, 'MG Road': 3, 'HSR Layout': 6 },
+  'MG Road': { Koramangala: 5, Jayanagar: 6, Whitefield: 16, Indiranagar: 3, 'HSR Layout': 7 },
+  'HSR Layout': { Koramangala: 3, Jayanagar: 5, Whitefield: 12, Indiranagar: 6, 'MG Road': 7 },
+  Koramangala: { Indiranagar: 4.2, Jayanagar: 4, Whitefield: 15, 'MG Road': 5, 'HSR Layout': 3 },
+  Jayanagar: { Indiranagar: 7.5, Koramangala: 4, Whitefield: 18, 'MG Road': 6, 'HSR Layout': 5 },
+  Whitefield: { Indiranagar: 14, Koramangala: 15, Jayanagar: 18, 'MG Road': 16, 'HSR Layout': 12 },
 };
 
 function getDistance(area1: string, area2: string): number {
   if (area1 === area2) return 0;
-  return AREA_DISTANCES[area1]?.[area2] ?? AREA_DISTANCES[area2]?.[area1] ?? 10;
+  const distance = AREA_DISTANCES[area1]?.[area2] ?? AREA_DISTANCES[area2]?.[area1];
+  return typeof distance === 'number' ? distance : 10;
 }
 
-export function matchRecipients(
-  listing: FoodListing,
-  recipientOrgs: Organization[]
-): MatchResult[] {
+export function matchRecipients(listing: FoodListing, recipientOrgs: Organization[]): MatchResult[] {
   return recipientOrgs
     .map((org) => scoreRecipient(listing, org))
     .sort((a, b) => {
@@ -37,7 +35,17 @@ export function matchRecipients(
     });
 }
 
-function scoreRecipient(listing: FoodListing, org: Organization): MatchResult {
+// Decision cards need only the best eligible match, not a sorted list of every organization.
+export function bestRecipient(listing: FoodListing, organizations: Organization[]): MatchResult | null {
+  let best: MatchResult | null = null;
+  for (const org of organizations) {
+    const result = scoreRecipient(listing, org);
+    if (result.isEligible && (!best || result.score > best.score)) best = result;
+  }
+  return best;
+}
+
+export function scoreRecipient(listing: FoodListing, org: Organization): MatchResult {
   // ── Eligibility Checks ──
   const ineligibilityReasons: string[] = [];
   if (!org.isVerified) {
@@ -53,7 +61,7 @@ function scoreRecipient(listing: FoodListing, org: Organization): MatchResult {
   }
 
   // Extreme capacity overflow check
-  if (listing.availableQuantity > org.maxCapacityKg) {
+  if (listing.unit === 'kg' && listing.availableQuantity > org.maxCapacityKg) {
     ineligibilityReasons.push(
       `Batch quantity (${listing.availableQuantity} ${listing.unit}) exceeds recipient max capacity (${org.maxCapacityKg} kg).`
     );
@@ -66,7 +74,9 @@ function scoreRecipient(listing: FoodListing, org: Organization): MatchResult {
 
   // 2. Capacity match (0–20)
   let capacityMatch: number;
-  if (listing.availableQuantity <= org.maxCapacityKg * 0.3) {
+  if (listing.unit !== 'kg') {
+    capacityMatch = 10;
+  } else if (listing.availableQuantity <= org.maxCapacityKg * 0.3) {
     capacityMatch = 20;
   } else if (listing.availableQuantity <= org.maxCapacityKg * 0.7) {
     capacityMatch = 15;

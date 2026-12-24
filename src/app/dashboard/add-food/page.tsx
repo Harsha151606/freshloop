@@ -1,27 +1,14 @@
 'use client';
 
 import { useState } from 'react';
+import { extractFoodListingsFromCSV, type Extraction } from '@/lib/ai-service';
 import { useRouter } from 'next/navigation';
-import {
-  ArrowLeft,
-  Upload,
-  AlertCircle,
-  CheckCircle2,
-  Info,
-} from 'lucide-react';
+import { ArrowLeft, Upload, AlertCircle, CheckCircle2, Info } from 'lucide-react';
 import Link from 'next/link';
-import {
-  Card,
-  CardHeader,
-  CardContent,
-  Button,
-  Input,
-  Textarea,
-  Select,
-  Dialog,
-} from '@/components/ui';
+import { Card, CardHeader, CardContent, Button, Input, Textarea, Select, Dialog } from '@/components/ui';
 import { useCurrentUser, useMounted } from '@/lib/hooks';
-import { addFoodListing, getOrganization } from '@/lib/store';
+import { getOrganization } from '@/lib/store';
+import { publishListing, useOperation } from '@/lib/operations';
 import type { FoodCategory, StorageRequirement } from '@/lib/types';
 
 const categoryOptions = [
@@ -59,7 +46,7 @@ interface FormState {
   expiresAt: string;
   safePickupDeadline: string;
   pickupArea: string;
-  storageRequirement: StorageRequirement;
+  storageRequirement: StorageRequirement | '';
   allergens: string;
   description: string;
 }
@@ -71,9 +58,12 @@ interface FormErrors {
 export default function AddFoodPage() {
   const { user } = useCurrentUser();
   const mounted = useMounted();
+  const operation = useOperation();
   const router = useRouter();
   const [showCSVDialog, setShowCSVDialog] = useState(false);
   const [csvContent, setCsvContent] = useState('');
+  const [extracting, setExtracting] = useState(false);
+  const [results, setResults] = useState<Extraction | null>(null);
   const [showSuccess, setShowSuccess] = useState(false);
 
   const org = user ? getOrganization(user.organizationId) : undefined;
@@ -96,18 +86,51 @@ export default function AddFoodPage() {
 
   if (!mounted || !user) return null;
 
+  const extract = async () => {
+    setExtracting(true);
+    try {
+      setResults(await extractFoodListingsFromCSV(csvContent));
+    } finally {
+      setExtracting(false);
+    }
+  };
+
+  const review = (item: Extraction['candidates'][number]) => {
+    setForm({
+      foodName: item.foodName ?? '',
+      category: item.category ?? 'other',
+      quantity: String(item.quantity ?? ''),
+      unit: item.unit ?? '',
+      preparedAt: '',
+      expiresAt: '',
+      safePickupDeadline: '',
+      pickupArea: item.pickupArea || org?.area || '',
+      storageRequirement: item.storageRequirement ?? '',
+      allergens: item.allergens?.join(', ') ?? '',
+      description: item.description ?? '',
+    });
+    setErrors({});
+    setShowCSVDialog(false);
+  };
+
   const validate = (): boolean => {
     const newErrors: FormErrors = {};
 
     if (!form.foodName.trim()) newErrors.foodName = 'Food name is required.';
-    if (!form.quantity || parseFloat(form.quantity) <= 0) newErrors.quantity = 'Enter a valid quantity.';
+    if (
+      !form.quantity ||
+      !Number.isFinite(Number(form.quantity)) ||
+      Number(form.quantity) <= 0 ||
+      Number(form.quantity) > 1000000
+    )
+      newErrors.quantity = 'Enter a valid quantity.';
     if (!form.expiresAt) newErrors.expiresAt = 'Expiry date and time are required.';
     if (!form.safePickupDeadline) newErrors.safePickupDeadline = 'Safe pickup deadline is required.';
     if (!form.pickupArea.trim()) newErrors.pickupArea = 'Pickup area is required.';
 
     // Validate pickup deadline is before expiry
     if (form.expiresAt && form.safePickupDeadline) {
-      if (new Date(form.safePickupDeadline) > new Date(form.expiresAt)) {
+      if (new Date(form.safePickupDeadline) >= new Date(form.expiresAt)) {
         newErrors.safePickupDeadline = 'Pickup deadline must be before expiry.';
       }
     }
@@ -117,34 +140,48 @@ export default function AddFoodPage() {
       newErrors.expiresAt = 'Expiry must be in the future.';
     }
 
+    if (form.safePickupDeadline && !(Date.parse(form.safePickupDeadline) > Date.now())) {
+      newErrors.safePickupDeadline = 'Choose a future pickup deadline.';
+    }
+    if (form.preparedAt && !(Date.parse(form.preparedAt) <= Date.now()))
+      newErrors.preparedAt = 'Preparation cannot be in the future.';
+    if (
+      form.allergens.split(',').some((a) => a.trim().length > 64) ||
+      form.allergens.split(',').length > 20
+    ) {
+      newErrors.allergens = 'Enter up to 20 allergens, each at most 64 characters.';
+    }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validate()) return;
+    const storageRequirement = form.storageRequirement;
+    if (showSuccess || !validate() || !storageRequirement || !form.unit) return;
 
-    addFoodListing({
-      donorId: user.id,
-      organizationId: user.organizationId,
-      foodName: form.foodName.trim(),
-      category: form.category,
-      quantity: parseFloat(form.quantity),
-      unit: form.unit,
-      preparedAt: form.preparedAt ? new Date(form.preparedAt).toISOString() : null,
-      receivedAt: null,
-      expiresAt: new Date(form.expiresAt).toISOString(),
-      safePickupDeadline: new Date(form.safePickupDeadline).toISOString(),
-      pickupArea: form.pickupArea.trim(),
-      storageRequirement: form.storageRequirement,
-      allergens: form.allergens
-        .split(',')
-        .map((a) => a.trim())
-        .filter(Boolean),
-      description: form.description.trim(),
-    });
-
+    const saved = await operation.run(() =>
+      publishListing({
+        donorId: user.id,
+        organizationId: user.organizationId,
+        foodName: form.foodName.trim(),
+        category: form.category,
+        quantity: parseFloat(form.quantity),
+        unit: form.unit,
+        preparedAt: form.preparedAt ? new Date(form.preparedAt).toISOString() : null,
+        receivedAt: null,
+        expiresAt: new Date(form.expiresAt).toISOString(),
+        safePickupDeadline: new Date(form.safePickupDeadline).toISOString(),
+        pickupArea: form.pickupArea.trim(),
+        storageRequirement,
+        allergens: form.allergens
+          .split(',')
+          .map((a) => a.trim())
+          .filter(Boolean),
+        description: form.description.trim(),
+      })
+    );
+    if (!saved) return;
     setShowSuccess(true);
     setTimeout(() => {
       router.push('/dashboard');
@@ -208,6 +245,7 @@ export default function AddFoodPage() {
             <Input
               label="Food Name"
               placeholder="e.g., Vegetable Biryani, Mixed Salad"
+              maxLength={120}
               value={form.foodName}
               onChange={(e) => updateField('foodName', e.target.value)}
               error={errors.foodName}
@@ -222,6 +260,8 @@ export default function AddFoodPage() {
               />
               <Select
                 label="Storage Requirement"
+                required
+                placeholder="Choose storage requirement"
                 options={storageOptions}
                 value={form.storageRequirement}
                 onChange={(e) => updateField('storageRequirement', e.target.value)}
@@ -231,8 +271,9 @@ export default function AddFoodPage() {
               <Input
                 label="Quantity"
                 type="number"
-                min="0.1"
-                step="0.1"
+                min="0.01"
+                max="1000000"
+                step="0.01"
                 placeholder="e.g., 25"
                 value={form.quantity}
                 onChange={(e) => updateField('quantity', e.target.value)}
@@ -241,6 +282,8 @@ export default function AddFoodPage() {
               />
               <Select
                 label="Unit"
+                required
+                placeholder="Choose unit"
                 options={unitOptions}
                 value={form.unit}
                 onChange={(e) => updateField('unit', e.target.value)}
@@ -249,12 +292,14 @@ export default function AddFoodPage() {
             <Textarea
               label="Description"
               placeholder="Describe the food, packaging, and any other details..."
+              maxLength={1500}
               value={form.description}
               onChange={(e) => updateField('description', e.target.value)}
             />
             <Input
               label="Allergens"
               placeholder="e.g., gluten, dairy, nuts (comma-separated)"
+              error={errors.allergens}
               value={form.allergens}
               onChange={(e) => updateField('allergens', e.target.value)}
               hint="Leave empty if none or unknown."
@@ -270,6 +315,7 @@ export default function AddFoodPage() {
             <Input
               label="Prepared / Received At (optional)"
               type="datetime-local"
+              error={errors.preparedAt}
               value={form.preparedAt}
               onChange={(e) => updateField('preparedAt', e.target.value)}
               hint="When the food was prepared or received."
@@ -295,6 +341,7 @@ export default function AddFoodPage() {
             <Input
               label="Pickup Area"
               placeholder="e.g., Indiranagar, MG Road"
+              maxLength={120}
               value={form.pickupArea}
               onChange={(e) => updateField('pickupArea', e.target.value)}
               error={errors.pickupArea}
@@ -307,16 +354,25 @@ export default function AddFoodPage() {
         <div className="flex gap-3 p-4 bg-forest-50 border border-forest-200 rounded-[var(--radius-md)]">
           <Info className="w-4.5 h-4.5 text-forest-600 shrink-0 mt-0.5" />
           <p className="text-sm text-forest-700">
-            Only list food that is safe for consumption. Expired or unsafe food will not be matched
-            with recipients. All listings are clearly labeled as demo data.
+            Only list food that is safe for consumption. Expired or unsafe food will not be matched with
+            recipients.
           </p>
         </div>
 
         <div className="flex justify-end gap-3">
           <Link href="/dashboard">
-            <Button variant="outline" type="button">Cancel</Button>
+            <Button variant="outline" type="button">
+              Cancel
+            </Button>
           </Link>
-          <Button type="submit">Post Listing</Button>
+          {operation.error && (
+            <p role="alert" className="text-red-700">
+              {operation.error}
+            </p>
+          )}
+          <Button type="submit" disabled={operation.pending || showSuccess}>
+            {operation.pending ? 'Posting…' : 'Post Listing'}
+          </Button>
         </div>
       </form>
 
@@ -327,37 +383,60 @@ export default function AddFoodPage() {
         title="Import Food Listings from CSV"
         footer={
           <>
-            <Button variant="outline" onClick={() => setShowCSVDialog(false)}>Cancel</Button>
-            <Button
-              onClick={() => {
-                // For now, show unavailable state
-                alert('AI CSV extraction requires a Gemini API key. Configure GEMINI_API_KEY in your environment to enable this feature.');
-                setShowCSVDialog(false);
-              }}
-            >
-              Extract Listings
+            <Button variant="outline" onClick={() => setShowCSVDialog(false)}>
+              Cancel
+            </Button>
+            <Button disabled={extracting || !csvContent.trim()} onClick={extract}>
+              {extracting ? 'Reading…' : 'Extract Listings'}
             </Button>
           </>
         }
       >
         <div className="space-y-4">
           <p className="text-sm text-text-secondary">
-            Paste CSV data containing food inventory. The AI will extract structured listings for your review.
+            Paste up to 50 rows with name, quantity and unit. Choose one draft to review in the form.
           </p>
           <div className="flex gap-2 p-3 bg-amber-50 border border-amber-200 rounded-[var(--radius-md)]">
             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <p className="text-xs text-amber-700">
-              AI extraction requires a configured Gemini API key. Without it, basic CSV parsing will be used.
-              Extracted results are never saved automatically — you will always review before posting.
+              AI processing, when enabled, sends the pasted rows to Gemini. Omit personal data. Check
+              quantities, storage and allergens. Enter dates yourself before posting.
             </p>
           </div>
           <Textarea
             label="CSV Data"
             placeholder={`name,quantity,unit,category,storage\nVegetable Biryani,25,kg,prepared_meals,hot_holding\nFresh Bread,10,kg,bakery,ambient`}
             value={csvContent}
-            onChange={(e) => setCsvContent(e.target.value)}
+            maxLength={4000}
+            disabled={extracting}
+            onChange={(e) => {
+              setResults(null);
+              setCsvContent(e.target.value);
+            }}
             className="min-h-[150px] font-mono text-xs"
           />
+          {results && (
+            <div className="max-h-48 overflow-auto space-y-2" aria-live="polite">
+              {results.warnings.map((warning, index) => (
+                <p className="text-xs text-text-secondary" key={index}>
+                  {warning}
+                </p>
+              ))}
+              {results.candidates.map((item, index) => (
+                <Button
+                  key={index}
+                  variant="outline"
+                  className="w-full justify-between"
+                  onClick={() => review(item)}
+                >
+                  <span className="truncate">
+                    {item.foodName} · {item.quantity} {item.unit}
+                  </span>{' '}
+                  Review
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
       </Dialog>
     </div>
