@@ -56,8 +56,17 @@ async function followMail(p, a, target, reset = false) {
   assert.ok(href, 'Missing email verification link');
   const link = new URL(href);
   assert.ok([api, origin].includes(link.origin), 'Unexpected verification origin');
-  assert.equal(new URL(link.searchParams.get('redirect_to') || origin).origin, origin);
-  await p.goto(href);
+  const destination = new URL(link.searchParams.get('redirect_to') || origin);
+  assert.equal(destination.origin, origin);
+  assert.equal(destination.pathname, '/auth/callback');
+  assert.equal(link.searchParams.get('type'), reset ? 'recovery' : 'signup');
+  assert.equal(destination.searchParams.get('next'), reset ? '/reset-password' : null);
+  const [response] = await Promise.all([
+    p.waitForResponse((res) => res.url().startsWith(origin + '/auth/callback?') && res.status() === 303),
+    p.goto(href),
+  ]);
+  assert.match(response.headers()['cache-control'], /no-store/);
+  assert.equal(response.headers()['referrer-policy'], 'no-referrer');
   await p.waitForURL(origin + (reset ? '/reset-password' : '/dashboard'));
 }
 async function register(p, a, target) {
@@ -73,6 +82,9 @@ async function register(p, a, target) {
   await fillPasswords(p, a);
   await button(p, 'Create Account');
   await seen(p, 'Check your email');
+  const beforeConfirmation = await p.request.get(origin + '/dashboard', { maxRedirects: 0 });
+  assert.equal(beforeConfirmation.status(), 307);
+  assert.equal(new URL(beforeConfirmation.headers().location, origin).pathname, '/login');
   await followMail(p, a, target);
   await seen(p, a.name);
 }

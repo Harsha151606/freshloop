@@ -22,6 +22,7 @@ for (const path of ['/dashboard', '/dashboard/admin', '/dashboard/add-food', '/r
 for (const path of ['/demo', '/todos']) assert.equal((await check(path)).status, 404);
 const callback = await check('/auth/callback?next=/dashboard');
 assert.equal(callback.status, 303);
+assert.equal(callback.headers.get('referrer-policy'), 'no-referrer');
 assert.equal(new URL(callback.headers.get('location'), base).pathname, '/login');
 assert.match(callback.headers.get('cache-control'), /no-store/);
 for (const [path, body] of [
