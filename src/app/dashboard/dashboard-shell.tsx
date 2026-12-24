@@ -58,8 +58,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   useEffect(() => {
     if (!isLoading && !user) {
       router.replace(isDemo ? '/demo' : '/login');
+    } else if (!isLoading && user && !isDemo && !isAuthorizedForRoute(user.role, pathname)) {
+      // The shell can render its restricted view before a streamed server redirect is applied.
+      router.replace('/dashboard');
     }
-  }, [isLoading, user, router, isDemo]);
+  }, [isLoading, user, router, isDemo, pathname]);
 
   if (isLoading || !user) {
     return (

@@ -1,10 +1,11 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createClient } from '@/utils/supabase/client';
 import { demoEnabled } from '@/utils/supabase/config';
 import { closeWorkspace, openWorkspace, refreshWorkspace } from './live-data';
 import { getCurrentUser, setCurrentUser } from './store';
+import { accountAction } from './account-client';
 import type { UserRole } from './types';
 
 export interface AuthUser {
@@ -29,6 +30,15 @@ export function AuthProvider({ profile, children }: { profile: AuthUser | null; 
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const leaving = useRef(false);
+  const pendingLogout = useRef(false);
+  const channel = useRef<BroadcastChannel | null>(null);
+  function leave() {
+    if (leaving.current) return;
+    leaving.current = true;
+    closeWorkspace();
+    window.location.replace('/login');
+  }
 
   useEffect(() => {
     let active = true;
@@ -45,6 +55,12 @@ export function AuthProvider({ profile, children }: { profile: AuthUser | null; 
     }
     if (!profile) return;
     const db = createClient();
+    const events = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('freshloop:session');
+    channel.current = events;
+    if (events)
+      events.onmessage = ({ data }) => {
+        if (active && data === profile.id) leave();
+      };
     const {
       data: { subscription },
     } = db.auth.onAuthStateChange((event, session) => {
@@ -54,8 +70,7 @@ export function AuthProvider({ profile, children }: { profile: AuthUser | null; 
         (session && session.user.id !== profile.id)
       ) {
         active = false;
-        closeWorkspace();
-        window.location.replace('/login');
+        leave();
       }
     });
     let lastRefresh = Date.now();
@@ -121,6 +136,8 @@ export function AuthProvider({ profile, children }: { profile: AuthUser | null; 
       active = false;
       access.abort();
       subscription.unsubscribe();
+      events?.close();
+      channel.current = null;
       window.removeEventListener('pageshow', handlePageShow);
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
@@ -129,16 +146,21 @@ export function AuthProvider({ profile, children }: { profile: AuthUser | null; 
   }, [profile]);
 
   async function signOut() {
-    if (demoEnabled) setCurrentUser(null);
-    else {
-      const { error } = await createClient().auth.signOut({ scope: 'local' });
-      if (error) {
-        setError('Sign out failed. Please try again.');
-        return;
-      }
-      closeWorkspace();
+    if (pendingLogout.current || leaving.current) return;
+    if (demoEnabled) {
+      setCurrentUser(null);
+      window.location.replace('/demo');
+      return;
     }
-    window.location.replace(demoEnabled ? '/demo' : '/login');
+    pendingLogout.current = true;
+    try {
+      if ((await accountAction({ action: 'logout' })) !== 'signed-out') throw new Error();
+      channel.current?.postMessage(profile?.id);
+      leave();
+    } catch {
+      pendingLogout.current = false;
+      setError('Sign out failed. Please try again.');
+    }
   }
 
   if (error)

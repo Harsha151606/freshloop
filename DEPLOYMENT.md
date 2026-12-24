@@ -41,7 +41,7 @@ A donor can post for its own organization. A recipient needs a verified organiza
 
 ## 4. Enable optional AI
 
-Set `GEMINI_API_KEY` in the host's secret manager and choose a supported `GEMINI_MODEL` for the project. Confirm that sending food names, inventory text, urgency reasons and quantities to the provider fits your data handling requirements. Omit private contact details from CSV rows. Leave the key unset for rule-based explanations and CSV parsing.
+Only if external processing and its cost are approved, set `FRESHLOOP_ENABLE_GEMINI=true` and `GEMINI_API_KEY` in the host's secret manager and choose a supported `GEMINI_MODEL` for the project. Confirm that sending food names, inventory text, urgency reasons and quantities to the provider fits your data handling requirements. Omit private contact details from CSV rows. Leave the opt-in flag unset or false for rule-based explanations and CSV parsing, even when a key exists.
 
 The two routes share a database counter of 10 requests per account per calendar minute. They reject inputs larger than 16 KiB. CSV content is limited to 4,000 characters and the parser reads up to 50 data rows. Gemini requests time out after eight seconds. Review every draft, supply the actual pickup and expiry times, and confirm storage and allergens. Provider output never authorizes a rescue. Configure ingress limits, provider quotas and spending alerts separately. An account quota alone cannot control total traffic.
 

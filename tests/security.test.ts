@@ -40,6 +40,12 @@ test('AI validates the actual byte count, media type, schema and origin', async 
 });
 
 test('AI provider has bounded, non-cacheable calls and rejects malformed results', async (t) => {
+  const enabled = process.env.FRESHLOOP_ENABLE_GEMINI;
+  process.env.FRESHLOOP_ENABLE_GEMINI = 'true';
+  t.after(() => {
+    if (enabled === undefined) delete process.env.FRESHLOOP_ENABLE_GEMINI;
+    else process.env.FRESHLOOP_ENABLE_GEMINI = enabled;
+  });
   const previous = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'unit-test-placeholder';
   t.after(() => {
@@ -112,6 +118,12 @@ test('CSV requires explicit units and recognized storage without fabricating def
 });
 
 test('provider output is size-limited before decoding the JSON envelope', async (t) => {
+  const enabled = process.env.FRESHLOOP_ENABLE_GEMINI;
+  process.env.FRESHLOOP_ENABLE_GEMINI = 'true';
+  t.after(() => {
+    if (enabled === undefined) delete process.env.FRESHLOOP_ENABLE_GEMINI;
+    else process.env.FRESHLOOP_ENABLE_GEMINI = enabled;
+  });
   const previous = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'unit-test-placeholder';
   t.after(() => {

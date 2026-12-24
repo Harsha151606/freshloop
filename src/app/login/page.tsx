@@ -5,7 +5,7 @@ import Link from 'next/link';
 
 import { Leaf, Eye, EyeOff, ArrowRight, AlertCircle, Sparkles } from 'lucide-react';
 import { Button, Input, Card } from '@/components/ui';
-import { createClient } from '@/utils/supabase/client';
+import { accountAction } from '@/lib/account-client';
 import { demoEnabled } from '@/utils/supabase/config';
 
 export default function LoginPage() {
@@ -26,27 +26,12 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
-      const supabase = createClient();
-      const { data, error: signInError } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-
-      if (signInError) {
-        if (signInError.message.includes('Invalid login credentials')) {
-          setError('Invalid email or password. Please verify your credentials.');
-        } else if (signInError.message.includes('Email not confirmed')) {
-          setError('Please confirm your email address via the link sent to your inbox before logging in.');
-        } else {
-          setError('Sign in failed. Please try again.');
-        }
-        setLoading(false);
-        return;
-      }
-
-      if (data.user) {
-        window.location.replace('/dashboard');
-      }
+      const status = await accountAction({ action: 'login', email: email.trim(), password });
+      if (status === 'signed-in') window.location.replace('/dashboard');
+      else if (status === 'confirm') setError('Please confirm your email address before signing in.');
+      else if (status === 'limited') setError('Too many attempts. Please wait and try again.');
+      else if (status === 'invalid') setError('Invalid email or password.');
+      else setError('Sign in failed. Please try again.');
     } catch {
       setError('Account service unavailable. Please try again later.');
       setLoading(false);

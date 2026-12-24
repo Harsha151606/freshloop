@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Leaf, Eye, EyeOff, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { Button, Input, Card } from '@/components/ui';
-import { createClient } from '@/utils/supabase/client';
+import { accountAction } from '@/lib/account-client';
 import { validatePassword } from '@/lib/auth-validation';
 
 export default function ResetPasswordPage() {
@@ -34,12 +34,8 @@ export default function ResetPasswordPage() {
 
     setLoading(true);
     try {
-      const supabase = createClient();
-      const { error: updateError } = await supabase.auth.updateUser({
-        password,
-      });
-
-      if (updateError) {
+      const status = await accountAction({ action: 'password', password });
+      if (status !== 'updated') {
         setError('Password update failed. Request a new reset link and try again.');
         setLoading(false);
         return;

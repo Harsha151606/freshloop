@@ -16,7 +16,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Button, Input, Card } from '@/components/ui';
-import { createClient } from '@/utils/supabase/client';
+import { accountAction } from '@/lib/account-client';
 import { validateRegistration } from '@/lib/auth-validation';
 import type { UserRole } from '@/lib/types';
 import { demoEnabled } from '@/utils/supabase/config';
@@ -67,50 +67,22 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
-      const supabase = createClient();
-      const { data, error } = await supabase.auth.signUp({
+      const status = await accountAction({
+        action: 'register',
         email: email.trim(),
         password,
-        options: {
-          data: {
-            full_name: fullName.trim(),
-            role,
-            organization_name: organizationName.trim(),
-            phone: phone.trim(),
-          },
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
-        },
+        role,
+        fullName,
+        organizationName,
+        phone,
       });
-
-      if (error) {
-        const message = error.message.toLowerCase();
-        if (message.includes('already registered') || message.includes('already been registered')) {
-          setRegisteredEmail(email.trim());
-        } else if (
-          message.includes('email') &&
-          (message.includes('send') ||
-            message.includes('sending') ||
-            message.includes('confirmation') ||
-            message.includes('rate limit') ||
-            message.includes('not verified'))
-        ) {
-          setEmailDeliveryBlocked(true);
-          setGeneralError(
-            'We could not send the verification email. Email delivery is temporarily unavailable because the sender is not fully configured. Please try again later.'
-          );
-        } else {
-          setGeneralError('We could not create your account. Please check your details and try again.');
-        }
-        setLoading(false);
-        return;
-      }
-
-      // Check if session was created automatically (auto-confirm enabled) or confirmation needed
-      if (data.session) {
-        window.location.replace('/dashboard');
-      } else {
-        setRegisteredEmail(email.trim());
-      }
+      if (status === 'signed-in') window.location.replace('/dashboard');
+      else if (status === 'confirm') setRegisteredEmail(email.trim());
+      else if (status === 'delivery') {
+        setEmailDeliveryBlocked(true);
+        setGeneralError('Email delivery is unavailable. Please try again later.');
+      } else if (status === 'limited') setGeneralError('Please wait before trying again.');
+      else setGeneralError('We could not create your account. Please check your details and try again.');
     } catch {
       setGeneralError('Account service unavailable. Please try again later.');
     } finally {
@@ -128,8 +100,8 @@ export default function RegisterPage() {
             </div>
             <h2 className="text-xl font-bold text-text mb-2">Check your email</h2>
             <p className="text-sm text-text-secondary mb-6">
-              We sent a verification link to <strong className="text-text">{registeredEmail}</strong>. Click
-              the link to verify your account and activate your organization profile.
+              If this is a new account, look for a verification link at{' '}
+              <strong className="text-text">{registeredEmail}</strong>. Already registered? Sign in instead.
             </p>
             <div className="space-y-3">
               <Link href="/login">

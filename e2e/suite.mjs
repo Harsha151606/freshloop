@@ -142,6 +142,24 @@ export async function suite(target, accounts, promote, demote) {
       const p = (a.page = await browser.newPage({ viewport: { width: 1360, height: 820 } }));
       p.setDefaultTimeout(25000);
       p.on('pageerror', (e) => errors.push(e.name));
+      p.on('requestfailed', (request) => {
+        if (request.isNavigationRequest() && new URL(request.url()).pathname === '/login')
+          errors.push('Interrupted login navigation');
+      });
+      p.on('request', (request) => {
+        const url = new URL(request.url());
+        if (
+          url.origin === target.api &&
+          ['/auth/v1/signup', '/auth/v1/logout', '/auth/v1/recover'].includes(url.pathname)
+        )
+          errors.push('Account action sent directly from browser');
+        if (
+          url.origin === target.api &&
+          url.pathname === '/auth/v1/token' &&
+          url.searchParams.get('grant_type') === 'password'
+        )
+          errors.push('Password sent directly from browser');
+      });
       p.on('response', (r) => {
         if (r.status() >= 400 && r.status() !== 404)
           console.log('HTTP', r.status(), new URL(r.url()).pathname);
@@ -283,8 +301,8 @@ async function workflows({ donor: d, recipient: r, admin: a, volunteer: v, recip
   const p = d.page;
   await visit(p, '/dashboard/settings');
   await seen(p, 'Account Profile');
-  const gate = await visit(p, '/dashboard/admin');
-  assert.ok(p.url() === origin + '/dashboard' || (await gate.text()).includes('NEXT_REDIRECT'));
+  await visit(p, '/dashboard/admin');
+  await p.waitForURL(origin + '/dashboard');
   assert.equal(await p.getByText('Administration Console').count(), 0);
   assert.equal(checked(await d.client.from('profiles').select('id')).length, 1);
   denied(await a.client.from('profiles').select('email,phone'));
