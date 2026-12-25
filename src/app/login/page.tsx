@@ -27,15 +27,19 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const status = await accountAction({ action: 'login', email: email.trim(), password });
-      if (status === 'signed-in') window.location.replace('/dashboard');
-      else if (status === 'confirm') setError('Please confirm your email address before signing in.');
+      if (status === 'signed-in') {
+        window.location.replace('/dashboard');
+        return;
+      }
+      if (status === 'confirm') setError('Please confirm your email address before signing in.');
       else if (status === 'limited') setError('Too many attempts. Please wait and try again.');
       else if (status === 'invalid') setError('Invalid email or password.');
+      else if (status === 'unavailable') setError('Account service unavailable. Please try again later.');
       else setError('Sign in failed. Please try again.');
     } catch {
       setError('Account service unavailable. Please try again later.');
-      setLoading(false);
     }
+    setLoading(false);
   };
 
   return (

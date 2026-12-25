@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import Link from 'next/link';
-import { Leaf, ArrowLeft, Utensils, HandHeart, Truck, Shield, UserPlus } from 'lucide-react';
+import { Leaf, ArrowLeft, Utensils, HandHeart, Truck, Shield } from 'lucide-react';
 import { Button, Card, Badge } from '@/components/ui';
 import { seedUsers } from '@/lib/seed-data';
 import type { DemoUser } from '@/lib/types';
@@ -87,17 +87,6 @@ export default function DemoPage() {
       {/* Demo Banner */}
       <div className="bg-lime-50 border-b border-lime-200 px-4 py-2.5 text-center text-xs font-medium text-forest-700 flex items-center justify-center gap-3">
         <span>🧪 Interactive Demo Sandbox — Explore FreshLoop roles instantly with pre-seeded data.</span>
-        <span className="hidden sm:inline text-lime-400">|</span>
-        <span className="hidden sm:inline text-text-secondary">
-          Prefer real auth?{' '}
-          <Link href="/login" className="font-semibold text-forest-700 underline underline-offset-2">
-            Log In
-          </Link>{' '}
-          or{' '}
-          <Link href="/register" className="font-semibold text-forest-700 underline underline-offset-2">
-            Register
-          </Link>
-        </span>
       </div>
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12">
@@ -111,19 +100,11 @@ export default function DemoPage() {
             Back to home
           </Link>
 
-          <div className="flex items-center gap-2">
-            <Link href="/login">
-              <Button size="sm" variant="outline" className="text-xs">
-                Log In
-              </Button>
-            </Link>
-            <Link href="/register">
-              <Button size="sm" variant="primary" className="text-xs">
-                <UserPlus className="w-3.5 h-3.5" />
-                Create Account
-              </Button>
-            </Link>
-          </div>
+          {process.env.NODE_ENV === 'development' && (
+            <span className="text-xs text-text-secondary">
+              For local accounts, restart with <code>npm run dev:local</code>.
+            </span>
+          )}
         </div>
 
         {/* Header */}

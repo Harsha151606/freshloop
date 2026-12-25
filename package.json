@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:local": "node e2e/local.mjs dev",
+    "dev:stop": "node e2e/local.mjs stop-dev",
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint --max-warnings=0",

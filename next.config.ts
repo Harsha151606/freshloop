@@ -8,6 +8,19 @@ checkPublicConfig(process.env);
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  async redirects() {
+    // Keep signup, confirmation and login cookies on one local origin.
+    const site = process.env.NEXT_PUBLIC_APP_URL;
+    if (process.env.NODE_ENV !== 'development' || !process.env.FRESHLOOP_LOCAL_INBOX || !site) return [];
+    return [
+      {
+        source: '/:path*',
+        has: [{ type: 'host', value: 'localhost' }],
+        destination: site + '/:path*',
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     return [
       {

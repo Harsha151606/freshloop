@@ -8,6 +8,23 @@ See the [security review](SECURITY-REVIEW.md) for the latest changes and release
 
 See [staging results and repeatable checks](STAGING.md) for the local browser suite and read-only staging checks. Environment files stay local. Apply all five migrations before pointing the live app at a database.
 
+## Run locally with registration and login
+
+Use Node.js 24. From the project folder, install both sets of dependencies once.
+
+```sh
+npm ci
+npm ci --prefix e2e
+```
+
+Start the app and its local Supabase services with `npm run dev:local`. The first start downloads the local services and applies the database migrations. The default runtime is native. For a local Docker engine, use `FRESHLOOP_TEST_RUNTIME=docker npm run dev:local` and use the same runtime when stopping.
+
+1. Open [Register](http://127.0.0.1:3001/register). Use this exact address so the app and confirmation link share the same browser session.
+2. Create a local account with a test password. Select **Open local inbox** on the account page and follow the confirmation link in the same browser. Mail stays on this computer.
+3. Sign out and [log in](http://127.0.0.1:3001/login) with that account. Hosted accounts and demo profiles are separate.
+
+Press Ctrl+C to stop the app. Run `npm run dev:stop` to stop the database and inbox while keeping local accounts. Restart with `npm run dev:local`.
+
 ## Run the sandbox
 
 Use Node.js 24 and npm. With no Supabase variables set, run the following commands from this directory.

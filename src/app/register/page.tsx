@@ -81,7 +81,8 @@ export default function RegisterPage() {
       else if (status === 'delivery') {
         setEmailDeliveryBlocked(true);
         setGeneralError('Email delivery is unavailable. Please try again later.');
-      } else if (status === 'limited') setGeneralError('Please wait before trying again.');
+      } else if (status === 'unavailable') setGeneralError('Account service unavailable. Please try again later.');
+      else if (status === 'limited') setGeneralError('Please wait before trying again.');
       else setGeneralError('We could not create your account. Please check your details and try again.');
     } catch {
       setGeneralError('Account service unavailable. Please try again later.');

@@ -88,9 +88,15 @@ async function register(p, a, target) {
   await followMail(p, a, target);
   await seen(p, a.name);
 }
-async function login(p, a) {
+async function login(p, a, testRetry = false) {
   await visit(p, '/login');
   await p.locator('input[type=email]').fill(a.email);
+  if (testRetry) {
+    await p.locator('#password').fill(secret());
+    await button(p, 'Sign In');
+    await seen(p, 'Invalid email or password.');
+    assert.ok(await p.getByRole('button', { name: 'Sign In', exact: true }).isEnabled());
+  }
   await p.locator('input[type=password]').fill(a.password);
   await button(p, 'Sign In');
   await p.waitForURL(origin + '/dashboard');
@@ -116,7 +122,7 @@ async function recover(p, a, target) {
   await p.waitForURL(origin + '/dashboard');
   await seen(p, a.name);
   await logout(p);
-  await login(p, a);
+  await login(p, a, true);
 }
 function checked(result) {
   if (result.error) throw new Error('Unexpected API error ' + result.error.code + ' status ' + result.status);
