@@ -57,7 +57,7 @@ export default function RegisterPage() {
       password,
       confirmPassword,
       role,
-      organizationName,
+      organizationName: role === 'volunteer' ? undefined : organizationName,
       phone,
     });
 
@@ -75,7 +75,7 @@ export default function RegisterPage() {
         password,
         role,
         fullName,
-        organizationName,
+        organizationName: role === 'volunteer' ? undefined : organizationName,
         phone,
       });
       if (status === 'signed-in') window.location.replace('/dashboard');
@@ -167,11 +167,12 @@ export default function RegisterPage() {
 
           <form onSubmit={handleRegister} className="space-y-6">
             {/* Account Type Selection */}
-            <div>
-              <label className="block text-sm font-medium text-text mb-2.5">Select Your Role</label>
+            <fieldset className="min-w-0">
+              <legend className="block text-sm font-medium text-text mb-2.5">Select Your Role</legend>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <button
                   type="button"
+                  aria-pressed={role === 'donor'}
                   onClick={() => setRole('donor')}
                   className={`p-3.5 rounded-[var(--radius-md)] border text-left cursor-pointer transition-all ${
                     role === 'donor'
@@ -188,6 +189,7 @@ export default function RegisterPage() {
 
                 <button
                   type="button"
+                  aria-pressed={role === 'recipient'}
                   onClick={() => setRole('recipient')}
                   className={`p-3.5 rounded-[var(--radius-md)] border text-left cursor-pointer transition-all ${
                     role === 'recipient'
@@ -206,6 +208,7 @@ export default function RegisterPage() {
 
                 <button
                   type="button"
+                  aria-pressed={role === 'volunteer'}
                   onClick={() => setRole('volunteer')}
                   className={`p-3.5 rounded-[var(--radius-md)] border text-left cursor-pointer transition-all ${
                     role === 'volunteer'
@@ -221,13 +224,14 @@ export default function RegisterPage() {
                 </button>
               </div>
               {formErrors.role && <p className="text-xs text-red-600 mt-1.5">{formErrors.role}</p>}
-            </div>
+            </fieldset>
 
             {/* Basic Info */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input
                 label="Full Name"
                 id="fullName"
+                autoComplete="name"
                 required
                 placeholder="Jane Doe"
                 value={fullName}
@@ -238,6 +242,7 @@ export default function RegisterPage() {
               <Input
                 label="Email Address"
                 id="email"
+                autoComplete="email"
                 type="email"
                 required
                 placeholder="jane@organization.org"
@@ -252,6 +257,7 @@ export default function RegisterPage() {
               <Input
                 label={role === 'donor' ? 'Business or Restaurant Name' : 'Organization or NGO Name'}
                 id="organizationName"
+                autoComplete="organization"
                 required
                 placeholder={role === 'donor' ? 'e.g. Olive Green Bistro' : 'e.g. Hope Shelter Kitchen'}
                 value={organizationName}
@@ -265,11 +271,13 @@ export default function RegisterPage() {
             <Input
               label="Contact Phone Number"
               id="phone"
+              autoComplete="tel"
               type="tel"
               placeholder="+91 98765 43210"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              hint="Used by dispatchers and recipients to coordinate pickup logistics."
+              error={formErrors.phone}
+              hint="Optional. Your number is saved with your account."
             />
 
             {/* Password Fields */}
@@ -284,6 +292,8 @@ export default function RegisterPage() {
                 <div className="relative">
                   <Input
                     id="password"
+                    className="pr-10"
+                    autoComplete="new-password"
                     type={showPassword ? 'text' : 'password'}
                     required
                     placeholder="••••••••"
@@ -293,6 +303,8 @@ export default function RegisterPage() {
                   />
                   <button
                     type="button"
+                    aria-label={showPassword ? 'Hide passwords' : 'Show passwords'}
+                    aria-controls="password confirmPassword"
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-3 top-2.5 text-text-muted hover:text-text cursor-pointer"
                   >
@@ -340,6 +352,7 @@ export default function RegisterPage() {
               <Input
                 label="Confirm Password"
                 id="confirmPassword"
+                autoComplete="new-password"
                 type={showPassword ? 'text' : 'password'}
                 required
                 placeholder="••••••••"

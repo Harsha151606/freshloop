@@ -97,6 +97,8 @@ export default function ResetPasswordPage() {
                 <div className="relative">
                   <Input
                     id="password"
+                    className="pr-10"
+                    autoComplete="new-password"
                     type={showPassword ? 'text' : 'password'}
                     required
                     placeholder="Min. 8 characters"
@@ -105,6 +107,8 @@ export default function ResetPasswordPage() {
                   />
                   <button
                     type="button"
+                    aria-label={showPassword ? 'Hide passwords' : 'Show passwords'}
+                    aria-controls="password confirmPassword"
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-3 top-2.5 text-text-muted hover:text-text cursor-pointer"
                   >
@@ -119,6 +123,7 @@ export default function ResetPasswordPage() {
                 </label>
                 <Input
                   id="confirmPassword"
+                  autoComplete="new-password"
                   type={showPassword ? 'text' : 'password'}
                   required
                   placeholder="Repeat new password"

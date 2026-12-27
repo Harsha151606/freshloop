@@ -53,6 +53,23 @@ test('auth: registration succeeds for valid donor credentials with organization'
   assert.equal(Object.keys(result.errors).length, 0);
 });
 
+test('auth: registration reports oversized fields before submitting to the account API', () => {
+  const input = {
+    role: 'recipient' as const,
+    fullName: 'A'.repeat(100),
+    organizationName: 'B'.repeat(120),
+    phone: '1'.repeat(32),
+    email: 'member@example.test',
+    password: 'Aa1' + 'b'.repeat(4093),
+  };
+  assert.equal(validateRegistration(input).isValid, true);
+  for (const field of ['fullName', 'organizationName', 'phone', 'password'] as const) {
+    const result = validateRegistration({ ...input, [field]: input[field] + '1' });
+    assert.deepEqual(Object.keys(result.errors), [field]);
+  }
+  assert.ok(validateRegistration({ ...input, email: 'x'.repeat(320) + '@example.test' }).errors.email);
+});
+
 test('auth: registration rejects missing organization name for donors and recipients', () => {
   const donorResult = validateRegistration({
     fullName: 'Ananya Sharma',

@@ -173,7 +173,7 @@ export default function LandingPage() {
               {
                 title: 'Lack of Visibility',
                 description:
-                  'Donors dont know who needs food. Recipients don t know whats available. The information gap wastes resources.',
+                  'Donors may not know who needs food, and recipients may miss available donations.',
                 icon: BarChart3,
                 color: 'text-lime-500',
               },

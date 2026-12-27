@@ -24,6 +24,9 @@ export function validateEmail(email: string): boolean {
 }
 
 export function validatePassword(password: string): { isValid: boolean; message?: string } {
+  if (password.length > 4096) {
+    return { isValid: false, message: 'Password must be 4,096 characters or fewer' };
+  }
   if (password.length < 8) {
     return { isValid: false, message: 'Password must be at least 8 characters long' };
   }
@@ -47,8 +50,11 @@ export function validateRegistration(input: RegisterInput): ValidationResult {
     errors.fullName = 'Please enter your full name (at least 2 characters)';
   }
 
+  if (input.fullName?.trim().length > 100) errors.fullName = 'Use 100 characters or fewer for your name';
+  if ((input.phone?.trim().length ?? 0) > 32) errors.phone = 'Use 32 characters or fewer for your phone number';
+
   // Email
-  if (!input.email || !validateEmail(input.email)) {
+  if (!input.email || input.email.trim().length > 320 || !validateEmail(input.email)) {
     errors.email = 'Please provide a valid email address';
   }
 
@@ -76,6 +82,9 @@ export function validateRegistration(input: RegisterInput): ValidationResult {
   ) {
     errors.organizationName = 'Organization or business name is required for donors and recipients';
   }
+
+  if ((input.organizationName?.trim().length ?? 0) > 120)
+    errors.organizationName = 'Use 120 characters or fewer for your organization name';
 
   return {
     isValid: Object.keys(errors).length === 0,
