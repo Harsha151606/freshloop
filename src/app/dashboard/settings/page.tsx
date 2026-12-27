@@ -1,14 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import {
   RotateCcw,
   AlertTriangle,
   User,
   Building2,
   Info,
-  CheckCircle2,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -28,20 +26,16 @@ export default function SettingsPage() {
   const { user } = useCurrentUser();
   const { isDemo } = useAuth();
   const mounted = useMounted();
-  const router = useRouter();
   const [resetDialog, setResetDialog] = useState(false);
-  const [resetComplete, setResetComplete] = useState(false);
+  const [resetError, setResetError] = useState(false);
 
   if (!mounted || !user) return null;
 
   const org = getOrganization(user.organizationId);
 
   const handleReset = () => {
-    resetDemo();
-    setResetComplete(true);
-    setTimeout(() => {
-      router.push('/demo');
-    }, 1500);
+    // A successful reset clears the shared identity. The layout returns all demo tabs to the selector.
+    setResetError(!resetDemo());
   };
 
   return (
@@ -123,11 +117,9 @@ export default function SettingsPage() {
           <div className="flex items-start gap-3 p-3 bg-amber-50 border border-amber-200 rounded-[var(--radius-md)]">
             <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <div>
-              <p className="text-sm font-medium text-amber-700">AI Not Configured</p>
+              <p className="text-sm font-medium text-amber-700">Free local processing</p>
               <p className="text-xs text-amber-600 mt-0.5">
-                Gemini API key is not set. AI features (priority explanation, CSV extraction) use
-                deterministic fallback logic. Set <code className="bg-amber-100 px-1 py-0.5 rounded text-[10px]">GEMINI_API_KEY</code> in
-                your environment to enable AI-powered features.
+                Priority explanations and CSV extraction use local rules. This build makes no paid AI calls and requires no provider API key.
               </p>
             </div>
           </div>
@@ -149,7 +141,7 @@ export default function SettingsPage() {
             Reset all demo data to its initial state. This will clear all food listings, rescue
             requests, and impact records you have created during this session.
           </p>
-          <Button variant="destructive" onClick={() => setResetDialog(true)}>
+          <Button variant="destructive" onClick={() => { setResetError(false); setResetDialog(true); }}>
             <RotateCcw className="w-4 h-4" />
             Reset All Demo Data
           </Button>
@@ -162,8 +154,7 @@ export default function SettingsPage() {
         onClose={() => setResetDialog(false)}
         title="Reset Demo Data"
         footer={
-          resetComplete ? null : (
-            <>
+          <>
               <Button variant="outline" onClick={() => setResetDialog(false)}>
                 Cancel
               </Button>
@@ -171,17 +162,12 @@ export default function SettingsPage() {
                 <RotateCcw className="w-4 h-4" />
                 Confirm Reset
               </Button>
-            </>
-          )
+          </>
         }
       >
-        {resetComplete ? (
-          <div className="text-center py-4">
-            <CheckCircle2 className="w-12 h-12 text-forest-500 mx-auto mb-3" />
-            <p className="text-sm font-medium text-text">Demo data has been reset.</p>
-            <p className="text-xs text-text-muted mt-1">Redirecting to demo selector...</p>
-          </div>
-        ) : (
+        {resetError && <p role="alert" className="mb-3 text-sm text-red-700">
+          The reset was not saved. Your demo data is unchanged. Free up browser storage or allow site storage, then try again.
+        </p>}
           <div className="space-y-3">
             <div className="flex gap-2 p-3 bg-red-50 border border-red-200 rounded-[var(--radius-md)]">
               <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
@@ -191,7 +177,6 @@ export default function SettingsPage() {
               </p>
             </div>
           </div>
-        )}
       </Dialog>
         </>
       )}

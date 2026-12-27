@@ -25,13 +25,8 @@ export function formatDateTime(date: string | Date): string {
   return `${formatDate(date)} at ${formatTime(date)}`;
 }
 
-// Deterministic anchor timestamp for build-time static prerendering
-const SSR_ANCHOR_TIME = 1777000000000;
-
+// Use the actual clock for validation in browsers and server-side code.
 export function getSafeNow(): number {
-  if (typeof window === 'undefined') {
-    return SSR_ANCHOR_TIME;
-  }
   return Date.now();
 }
 
@@ -41,7 +36,7 @@ export function getSafeDate(): Date {
 
 export function minutesFromNow(date: string | Date): number {
   const diff = new Date(date).getTime() - getSafeNow();
-  return Math.round(diff / 60000);
+  return Math.ceil(diff / 60000);
 }
 
 export function hoursFromNow(date: string | Date): number {

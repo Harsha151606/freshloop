@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Leaf, ArrowLeft, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { Button, Input, Card } from '@/components/ui';
+import { Button, ButtonLink, Input, Card } from '@/components/ui';
 import { createClient } from '@/utils/supabase/client';
 import { validateEmail } from '@/lib/auth-validation';
 
@@ -23,9 +23,9 @@ export default function ForgotPasswordPage() {
     }
 
     setLoading(true);
-    const supabase = createClient();
-
     try {
+      const supabase = createClient();
+      if (!supabase) throw new Error('Account sign-in is not configured. You can explore the free demo instead.');
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
         redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
       });
@@ -81,11 +81,9 @@ export default function ForgotPasswordPage() {
                 Please click the link in the email to set a new password.
               </p>
               <div className="pt-4">
-                <Link href="/login">
-                  <Button variant="primary" className="w-full">
-                    Return to Login
-                  </Button>
-                </Link>
+                <ButtonLink href="/login" variant="primary" className="w-full">
+                  Return to Login
+                </ButtonLink>
               </div>
             </div>
           ) : (

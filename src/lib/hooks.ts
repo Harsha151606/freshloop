@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore, useState, useEffect } from 'react';
 import {
   getState,
+  getPersistenceWarning,
   subscribe,
   getCurrentUser,
   setCurrentUser as storeSetCurrentUser,
@@ -91,4 +92,13 @@ export function useMounted(): boolean {
     () => true,
     () => false
   );
+}
+
+export function usePersistenceWarning() { return useStoreData(getPersistenceWarning); }
+
+// Refresh time-dependent eligibility while a dashboard is left open.
+export function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(timer); }, []);
+  return now;
 }

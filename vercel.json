@@ -1,0 +1,7 @@
+{
+  "git": {
+    "deploymentEnabled": {
+      "qa-local-20261227": false
+    }
+  }
+}

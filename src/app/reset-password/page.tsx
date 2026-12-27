@@ -33,9 +33,9 @@ export default function ResetPasswordPage() {
     }
 
     setLoading(true);
-    const supabase = createClient();
-
     try {
+      const supabase = createClient();
+      if (!supabase) throw new Error('Account sign-in is not configured. You can explore the free demo instead.');
       const { error: updateError } = await supabase.auth.updateUser({
         password,
       });

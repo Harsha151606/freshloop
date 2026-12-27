@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Leaf, Eye, EyeOff, ArrowRight, AlertCircle, Sparkles } from 'lucide-react';
-import { Button, Input, Card } from '@/components/ui';
+import { Button, ButtonLink, Input, Card } from '@/components/ui';
 import { createClient } from '@/utils/supabase/client';
 import { useAuth } from '@/lib/auth-context';
 
@@ -34,9 +34,9 @@ export default function LoginPage() {
     }
 
     setLoading(true);
-    const supabase = createClient();
-
     try {
+      const supabase = createClient();
+      if (!supabase) throw new Error('Account sign-in is not configured. You can explore the free demo instead.');
       const { data, error: signInError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
@@ -172,11 +172,9 @@ export default function LoginPage() {
                   <span className="font-semibold text-text">Testing or Judging?</span> Use instantaneous demo mode.
                 </div>
               </div>
-              <Link href="/demo">
-                <Button size="sm" variant="secondary" className="text-xs whitespace-nowrap">
-                  Explore Demo
-                </Button>
-              </Link>
+              <ButtonLink href="/demo" size="sm" variant="secondary" className="text-xs whitespace-nowrap">
+                Explore Demo
+              </ButtonLink>
             </div>
           </div>
         </Card>

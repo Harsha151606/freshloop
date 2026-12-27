@@ -1,7 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import Link from 'next/link';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Package,
   Clock,
@@ -17,13 +16,16 @@ import {
   CardContent,
   Badge,
   Button,
+  ButtonLink,
   Dialog,
   EmptyState,
   Select,
 } from '@/components/ui';
-import { useCurrentUser, useFoodListings, useRescueRequests, useMounted } from '@/lib/hooks';
-import { getOrganization, createRescueRequest } from '@/lib/store';
+import { useCurrentUser, useFoodListings, useRescueRequests, useMounted, useNow, usePersistenceWarning } from '@/lib/hooks';
+import { getOrganization } from '@/lib/store';
+import { acceptFood } from '@/lib/operations';
 import { calculateUrgency } from '@/lib/urgency-engine';
+import { inventoryQuantity } from '@/lib/food-validation';
 import { matchRecipients } from '@/lib/matching-engine';
 import {
   formatTimeRemaining,
@@ -38,13 +40,24 @@ export default function OpportunitiesPage() {
   const allListings = useFoodListings();
   const rescues = useRescueRequests();
   const mounted = useMounted();
+  const now = useNow();
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [acceptDialog, setAcceptDialog] = useState<{
     listing: FoodListing;
     quantity: string;
   } | null>(null);
   const [acceptError, setAcceptError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [acceptSuccess, setAcceptSuccess] = useState('');
+  const temporary = !!usePersistenceWarning() && !!user?.isDemo;
+  useEffect(() => {
+    if (!acceptSuccess) return;
+    const timer = setTimeout(() => {
+      setAcceptDialog(null);
+      setAcceptSuccess('');
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [acceptSuccess]);
 
   const recipientOrg = user ? getOrganization(user.organizationId) : undefined;
 
@@ -52,7 +65,7 @@ export default function OpportunitiesPage() {
     return allListings
       .filter((l) => l.status === 'posted' || l.status === 'partially_claimed')
       .map((listing) => {
-        const urgency = calculateUrgency(listing);
+        const urgency = calculateUrgency(listing, now);
         const matches = recipientOrg
           ? matchRecipients(listing, [recipientOrg])
           : [];
@@ -62,17 +75,17 @@ export default function OpportunitiesPage() {
       .filter((item) => item.urgency.isEligible)
       .filter((item) => categoryFilter === 'all' || item.listing.category === categoryFilter)
       .sort((a, b) => b.urgency.score - a.urgency.score);
-  }, [allListings, recipientOrg, categoryFilter]);
+  }, [allListings, recipientOrg, categoryFilter, now]);
 
   if (!mounted || !user) return null;
 
-  const handleAccept = () => {
-    if (!acceptDialog || !user) return;
+  const handleAccept = async () => {
+    if (!acceptDialog || !user || submitting || acceptSuccess) return;
     setAcceptError('');
 
-    const qty = parseFloat(acceptDialog.quantity);
-    if (isNaN(qty) || qty <= 0) {
-      setAcceptError('Enter a valid quantity.');
+    const qty = Number(acceptDialog.quantity);
+    if (!inventoryQuantity(qty)) {
+      setAcceptError('Enter a positive quantity with at most two decimal places.');
       return;
     }
     if (qty > acceptDialog.listing.availableQuantity) {
@@ -81,10 +94,16 @@ export default function OpportunitiesPage() {
     }
 
     const match = recipientOrg
-      ? matchRecipients(acceptDialog.listing, [recipientOrg])[0]
+      ? matchRecipients({...acceptDialog.listing, availableQuantity:qty}, [recipientOrg])[0]
       : null;
 
-    const result = createRescueRequest({
+    if (!match?.isEligible) {
+      setAcceptError(match?.ineligibilityReason ?? 'A verified recipient organization is required.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+    await acceptFood({
       listingId: acceptDialog.listing.id,
       recipientId: user.id,
       recipientOrgId: user.organizationId,
@@ -93,16 +112,13 @@ export default function OpportunitiesPage() {
       matchExplanation: match?.explanation ?? 'Direct rescue request.',
     });
 
-    if ('error' in result) {
-      setAcceptError(result.error);
+    } catch (error) {
+      setAcceptError(error instanceof Error ? error.message : 'Unable to accept food.');
       return;
-    }
+    } finally { setSubmitting(false); }
 
     setAcceptSuccess(`Successfully accepted ${qty} ${acceptDialog.listing.unit} of ${acceptDialog.listing.foodName}!`);
-    setTimeout(() => {
-      setAcceptDialog(null);
-      setAcceptSuccess('');
-    }, 2000);
+
   };
 
   return (
@@ -230,12 +246,10 @@ export default function OpportunitiesPage() {
                     {/* Actions */}
                     <div className="shrink-0 flex flex-col items-end gap-2">
                       {existingRescue ? (
-                        <Link href={`/dashboard/rescue/${existingRescue.id}`}>
-                          <Button variant="secondary" size="sm">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            View Rescue
-                          </Button>
-                        </Link>
+                        <ButtonLink href={`/dashboard/rescue/${existingRescue.id}`} variant="secondary" size="sm">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          View Rescue
+                        </ButtonLink>
                       ) : (
                         <Button
                           size="sm"
@@ -263,6 +277,7 @@ export default function OpportunitiesPage() {
       <Dialog
         open={!!acceptDialog}
         onClose={() => {
+          if (submitting || acceptSuccess) return;
           setAcceptDialog(null);
           setAcceptError('');
           setAcceptSuccess('');
@@ -271,18 +286,22 @@ export default function OpportunitiesPage() {
         footer={
           acceptSuccess ? null : (
             <>
-              <Button variant="outline" onClick={() => setAcceptDialog(null)}>
+              <Button variant="outline" disabled={submitting} onClick={() => { setAcceptError(''); setAcceptDialog(null); }}>
                 Cancel
               </Button>
-              <Button onClick={handleAccept}>Confirm Acceptance</Button>
+              <Button onClick={handleAccept} disabled={submitting || !!acceptSuccess}>{submitting ? 'Accepting...' : 'Confirm Acceptance'}</Button>
             </>
           )
         }
       >
         {acceptSuccess ? (
           <div className="text-center py-4">
-            <CheckCircle2 className="w-12 h-12 text-forest-500 mx-auto mb-3" />
-            <p className="text-sm font-medium text-text">{acceptSuccess}</p>
+            {temporary ? <p role="alert" className="text-sm font-medium text-amber-800">
+              This claim exists only in this tab and may be lost on reload.
+            </p> : <>
+              <CheckCircle2 className="w-12 h-12 text-forest-500 mx-auto mb-3" />
+              <p role="status" className="text-sm font-medium text-text">{acceptSuccess}</p>
+            </>}
           </div>
         ) : acceptDialog ? (
           <div className="space-y-4">
@@ -295,13 +314,16 @@ export default function OpportunitiesPage() {
               </p>
             </div>
             <div>
-              <label className="block text-sm font-medium text-text mb-1.5">
+              <label htmlFor="claim-quantity" className="block text-sm font-medium text-text mb-1.5">
                 Quantity to accept ({acceptDialog.listing.unit})
               </label>
               <input
                 type="number"
-                min="0.1"
-                step="0.1"
+                id="claim-quantity"
+                aria-invalid={!!acceptError}
+                aria-describedby={acceptError ? 'claim-error' : undefined}
+                min="0.01"
+                step="0.01"
                 max={acceptDialog.listing.availableQuantity}
                 value={acceptDialog.quantity}
                 onChange={(e) =>
@@ -316,7 +338,7 @@ export default function OpportunitiesPage() {
             {acceptError && (
               <div className="flex gap-2 p-3 bg-red-50 border border-red-200 rounded-[var(--radius-md)]">
                 <AlertTriangle className="w-4 h-4 text-red-500 shrink-0" />
-                <p className="text-xs text-red-700">{acceptError}</p>
+                <p role="alert" id="claim-error" className="text-xs text-red-700">{acceptError}</p>
               </div>
             )}
           </div>

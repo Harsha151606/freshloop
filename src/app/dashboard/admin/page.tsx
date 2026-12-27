@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
 import {
   ShieldCheck,
   Users,
@@ -11,7 +10,8 @@ import {
   CheckCircle2,
   Lock,
 } from 'lucide-react';
-import { Card, CardHeader, CardContent, Button, Badge } from '@/components/ui';
+import { Card, CardHeader, CardContent, Button, ButtonLink, Badge, Dialog } from '@/components/ui';
+import type { Organization } from '@/lib/types';
 import { useAuth } from '@/lib/auth-context';
 import { useOrganizations, useFoodListings, useRescueRequests, useUsers } from '@/lib/hooks';
 
@@ -22,6 +22,7 @@ export default function AdminPage() {
   const rescues = useRescueRequests();
   const users = useUsers();
 
+  const [selected, setSelected] = useState<Organization | null>(null);
   const [filter, setFilter] = useState<'all' | 'unverified'>('all');
 
   // Hard authorization gate: only real or demo admin can view this page
@@ -43,12 +44,8 @@ export default function AdminPage() {
             🔒 Administrative roles cannot be self-assigned during registration. Privileges must be granted by database administrators via SQL migration or secure server provisioning.
           </div>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <Link href="/dashboard">
-              <Button variant="primary">Return to Dashboard</Button>
-            </Link>
-            <Link href="/demo">
-              <Button variant="outline">Switch Demo Persona</Button>
-            </Link>
+            <ButtonLink href="/dashboard" variant="primary">Return to Dashboard</ButtonLink>
+            <ButtonLink href="/demo" variant="outline">Switch Demo Persona</ButtonLink>
           </div>
         </Card>
       </div>
@@ -60,6 +57,9 @@ export default function AdminPage() {
 
   return (
     <div className="space-y-6">
+      <Dialog open={selected !== null} onClose={() => setSelected(null)} title={selected?.name || 'Organization details'}>
+        {selected && <dl className="space-y-3 text-sm"><div><dt className="font-medium">Address</dt><dd>{selected.address}, {selected.area}, {selected.city}</dd></div><div><dt className="font-medium">Contact</dt><dd>{selected.contactPhone || 'Not provided'}</dd></div><div><dt className="font-medium">Storage</dt><dd>{selected.storageCapabilities.join(', ') || 'Not provided'}</dd></div><div><dt className="font-medium">Capacity</dt><dd>{selected.maxCapacityKg} kg</dd></div><div><dt className="font-medium">Hours</dt><dd>{selected.operatingHours}</dd></div></dl>}
+      </Dialog>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -114,7 +114,7 @@ export default function AdminPage() {
           <div className="text-2xl font-bold text-text">
             {rescues.filter((r) => r.status === 'delivered').length}
           </div>
-          <div className="text-xs text-forest-600 mt-1 font-medium">100% audit verified</div>
+          <div className="text-xs text-forest-600 mt-1 font-medium">Recorded deliveries</div>
         </Card>
       </div>
 
@@ -124,7 +124,7 @@ export default function AdminPage() {
           <div>
             <h2 className="text-base font-semibold text-text">Organizations & Verification Status</h2>
             <p className="text-xs text-text-secondary mt-0.5">
-              Verified organizations gain full food safety trust clearance on matching boards.
+              Review organization details and storage capabilities before coordinating pickups.
             </p>
           </div>
           <div className="flex gap-2">
@@ -182,7 +182,7 @@ export default function AdminPage() {
                       )}
                     </td>
                     <td className="py-3 text-right">
-                      <Button size="sm" variant="outline" className="text-xs">
+                      <Button size="sm" variant="outline" className="text-xs" onClick={() => setSelected(org)}>
                         Review Details
                       </Button>
                     </td>

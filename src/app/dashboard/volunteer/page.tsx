@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
 import {
   Truck,
   Package,
@@ -16,11 +15,13 @@ import {
   CardContent,
   Badge,
   Button,
+  ButtonLink,
   EmptyState,
   Dialog,
 } from '@/components/ui';
 import { useCurrentUser, useRescueRequests, useFoodListings, useMounted } from '@/lib/hooks';
-import { getOrganization, updateRescueStatus } from '@/lib/store';
+import { getOrganization } from '@/lib/store';
+import { changeRescueStatus } from '@/lib/operations';
 import {
   formatTimeRemaining,
   categoryLabel,
@@ -33,6 +34,8 @@ export default function VolunteerPage() {
   const rescues = useRescueRequests();
   const allListings = useFoodListings();
   const mounted = useMounted();
+  const [actionError, setActionError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [confirmAction, setConfirmAction] = useState<{
     rescueId: string;
     action: 'pickup_scheduled' | 'collected' | 'delivered';
@@ -58,19 +61,23 @@ export default function VolunteerPage() {
 
   const needsPickup = activeRescues.filter((r) => r.rescue.status === 'accepted');
   const inProgress = activeRescues.filter(
-    (r) => r.rescue.status === 'pickup_scheduled' || r.rescue.status === 'collected'
+    (r) => (r.rescue.status === 'pickup_scheduled' || r.rescue.status === 'collected') && (user?.role === 'admin' || r.rescue.volunteerId === user?.id)
   );
 
   if (!mounted || !user) return null;
 
-  const handleConfirmAction = () => {
-    if (!confirmAction) return;
+  const handleConfirmAction = async () => {
+    if (!confirmAction || submitting) return;
+    setSubmitting(true); setActionError('');
+    try {
     if (confirmAction.action === 'pickup_scheduled') {
-      updateRescueStatus(confirmAction.rescueId, 'pickup_scheduled', { volunteerId: user.id });
+      await changeRescueStatus(confirmAction.rescueId, 'pickup_scheduled', { volunteerId: user.id });
     } else {
-      updateRescueStatus(confirmAction.rescueId, confirmAction.action);
+      await changeRescueStatus(confirmAction.rescueId, confirmAction.action);
     }
     setConfirmAction(null);
+    } catch(error) { setActionError(error instanceof Error ? error.message : 'Unable to update rescue.'); }
+    finally { setSubmitting(false); }
   };
 
   return (
@@ -82,6 +89,7 @@ export default function VolunteerPage() {
         </p>
       </div>
 
+      {actionError && <p role="alert" className="text-red-700">{actionError}</p>}
       {/* Needs Pickup */}
       <Card>
         <CardHeader>
@@ -197,9 +205,7 @@ export default function VolunteerPage() {
                         </div>
                       </div>
                       <div className="flex gap-2 shrink-0">
-                        <Link href={`/dashboard/rescue/${rescue.id}`}>
-                          <Button variant="outline" size="sm">Details</Button>
-                        </Link>
+                        <ButtonLink href={`/dashboard/rescue/${rescue.id}`} variant="outline" size="sm">Details</ButtonLink>
                         <Button
                           size="sm"
                           onClick={() =>
@@ -232,7 +238,7 @@ export default function VolunteerPage() {
             <Button variant="outline" onClick={() => setConfirmAction(null)}>
               Cancel
             </Button>
-            <Button onClick={handleConfirmAction}>Confirm</Button>
+            <Button onClick={handleConfirmAction} disabled={submitting}>Confirm</Button>
           </>
         }
       >
@@ -246,6 +252,7 @@ export default function VolunteerPage() {
               `Confirm that "${confirmAction.foodName}" has been delivered to the recipient. This will complete the rescue and record the impact.`}
           </p>
         )}
+        {actionError && <p role="alert" className="mt-3 text-red-700">{actionError}</p>}
       </Dialog>
     </div>
   );

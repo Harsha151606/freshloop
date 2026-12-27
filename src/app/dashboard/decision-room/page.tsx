@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import {
   Zap,
   Clock,
@@ -19,13 +18,13 @@ import {
   Card,
   CardContent,
   Badge,
-  Button,
+  ButtonLink,
   EmptyState,
   ProgressBar,
   StatCard,
 } from '@/components/ui';
-import { useCurrentUser, useFoodListings, useRescueRequests, useMounted } from '@/lib/hooks';
-import { getOrganization, getRecipientOrgs } from '@/lib/store';
+import { useCurrentUser, useFoodListings, useRescueRequests, useMounted, useNow, useOrganizations } from '@/lib/hooks';
+import { getOrganization } from '@/lib/store';
 import { rankListingsByUrgency } from '@/lib/urgency-engine';
 import { matchRecipients } from '@/lib/matching-engine';
 import {
@@ -42,23 +41,25 @@ export default function DecisionRoomPage() {
   const allListings = useFoodListings();
   const rescues = useRescueRequests();
   const mounted = useMounted();
+  const now = useNow();
   const [priorityExplanation, setPriorityExplanation] = useState<AIPriorityExplanation | null>(null);
 
-  const recipientOrgs = useMemo(() => getRecipientOrgs(), []);
+  const organizations = useOrganizations();
+  const recipientOrgs = useMemo(() => organizations.filter(o => ['ngo','community_kitchen','food_bank'].includes(o.type)), [organizations]);
 
   const decisionItems: DecisionRoomItem[] = useMemo(() => {
     const activeListings = allListings.filter(
       (l) => l.status === 'posted' || l.status === 'partially_claimed'
     );
 
-    const ranked = rankListingsByUrgency(activeListings);
+    const ranked = rankListingsByUrgency(activeListings, now);
 
     return ranked
       .filter((item) => item.urgency.isEligible)
       .slice(0, 10)
       .map(({ listing, urgency }) => {
         const matches = matchRecipients(listing, recipientOrgs);
-        const topMatch = matches.length > 0 ? matches[0] : null;
+        const topMatch = matches.find(match => match.isEligible) ?? null;
         const currentRescue = rescues.find(
           (r) => r.listingId === listing.id && r.status !== 'cancelled' && r.status !== 'delivered'
         ) || null;
@@ -66,7 +67,7 @@ export default function DecisionRoomPage() {
 
         return { listing, urgency, topMatch, currentRescue, donorOrg };
       });
-  }, [allListings, rescues, recipientOrgs]);
+  }, [allListings, rescues, recipientOrgs, now]);
 
   useEffect(() => {
     let cancelled = false;
@@ -172,7 +173,7 @@ export default function DecisionRoomPage() {
                 <Info className="w-3 h-3" />
                 {priorityExplanation?.isAIGenerated
                   ? 'AI text is advisory. Eligibility, urgency and food-safety constraints stay rule-based.'
-                  : 'AI is unavailable right now; deterministic ranking and matching remain active.'}
+                  : 'Free local analysis uses deterministic ranking and matching.'}
               </p>
             </div>
           </div>
@@ -309,19 +310,15 @@ function DecisionCard({ item, rank }: { item: DecisionRoomItem; rank: number }) 
             {/* Action */}
             <div className="flex gap-2">
               {currentRescue ? (
-                <Link href={`/dashboard/rescue/${currentRescue.id}`} className="w-full">
-                  <Button variant="secondary" size="sm" className="w-full">
-                    View Rescue
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Button>
-                </Link>
+                <ButtonLink href={`/dashboard/rescue/${currentRescue.id}`} variant="secondary" size="sm" className="w-full">
+                  View Rescue
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </ButtonLink>
               ) : (
-                <Link href="/dashboard/opportunities" className="w-full">
-                  <Button size="sm" className="w-full">
-                    Coordinate Rescue
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Button>
-                </Link>
+                <ButtonLink href="/dashboard/opportunities" size="sm" className="w-full">
+                  Coordinate Rescue
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </ButtonLink>
               )}
             </div>
           </div>

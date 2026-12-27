@@ -3,6 +3,7 @@
 // ──────────────────────────────────────────────
 
 import type { UserRole, RescueStatus } from './types';
+import { validRescueTransition } from './food-validation';
 
 export interface RegisterInput {
   fullName: string;
@@ -123,6 +124,8 @@ export function isPermittedRescueTransition({
   isListingDonor?: boolean;
   isRecipient?: boolean;
 }): { permitted: boolean; reason?: string } {
+  if (!validRescueTransition(currentStatus, targetStatus)) return {permitted:false,reason:'Invalid lifecycle transition'};
+  if (currentStatus === targetStatus) return {permitted:true};
   if (role === 'admin') {
     return { permitted: true };
   }

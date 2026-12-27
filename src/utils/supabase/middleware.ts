@@ -52,7 +52,9 @@ export const updateSession = async (request: NextRequest) => {
   if (user && isGuestOnlyRoute) {
     const url = request.nextUrl.clone();
     url.pathname = '/dashboard';
-    return NextResponse.redirect(url);
+    const redirect = NextResponse.redirect(url);
+    supabaseResponse.cookies.getAll().forEach(cookie => redirect.cookies.set(cookie));
+    return redirect;
   }
 
   return supabaseResponse;

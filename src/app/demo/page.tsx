@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { Leaf, ArrowLeft, Utensils, HandHeart, Truck, Shield, UserPlus } from 'lucide-react';
-import { Button, Card, Badge } from '@/components/ui';
+import { Button, ButtonLink, Card, Badge } from '@/components/ui';
 import { seedUsers } from '@/lib/seed-data';
 import type { DemoUser } from '@/lib/types';
 import { useAuth } from '@/lib/auth-context';
@@ -125,17 +125,13 @@ export default function DemoPage() {
           </Link>
 
           <div className="flex items-center gap-2">
-            <Link href="/login">
-              <Button size="sm" variant="outline" className="text-xs">
-                Log In
-              </Button>
-            </Link>
-            <Link href="/register">
-              <Button size="sm" variant="primary" className="text-xs">
-                <UserPlus className="w-3.5 h-3.5" />
-                Create Account
-              </Button>
-            </Link>
+            <ButtonLink href="/login" size="sm" variant="outline" className="text-xs">
+              Log In
+            </ButtonLink>
+            <ButtonLink href="/register" size="sm" variant="primary" className="text-xs">
+              <UserPlus className="w-3.5 h-3.5" />
+              Create Account
+            </ButtonLink>
           </div>
         </div>
 

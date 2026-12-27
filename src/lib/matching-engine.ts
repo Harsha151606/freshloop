@@ -7,6 +7,7 @@
 
 import type { FoodListing, Organization, MatchResult } from './types';
 import { categoryLabel, getSafeDate } from './utils';
+import { claimError, quantityInKg } from './food-validation';
 
 // Simple area-based distance heuristic (km)
 const AREA_DISTANCES: Record<string, Record<string, number>> = {
@@ -40,6 +41,9 @@ export function matchRecipients(
 function scoreRecipient(listing: FoodListing, org: Organization): MatchResult {
   // ── Eligibility Checks ──
   const ineligibilityReasons: string[] = [];
+  const unavailable = claimError(listing);
+  if (unavailable) ineligibilityReasons.push(unavailable);
+  const mass = quantityInKg(listing, listing.availableQuantity) ?? Infinity;
   if (!org.isVerified) {
     ineligibilityReasons.push('Organization is pending verification.');
   }
@@ -53,7 +57,7 @@ function scoreRecipient(listing: FoodListing, org: Organization): MatchResult {
   }
 
   // Extreme capacity overflow check
-  if (listing.availableQuantity > org.maxCapacityKg) {
+  if (mass > org.maxCapacityKg) {
     ineligibilityReasons.push(
       `Batch quantity (${listing.availableQuantity} ${listing.unit}) exceeds recipient max capacity (${org.maxCapacityKg} kg).`
     );
@@ -66,11 +70,11 @@ function scoreRecipient(listing: FoodListing, org: Organization): MatchResult {
 
   // 2. Capacity match (0–20)
   let capacityMatch: number;
-  if (listing.availableQuantity <= org.maxCapacityKg * 0.3) {
+  if (mass <= org.maxCapacityKg * 0.3) {
     capacityMatch = 20;
-  } else if (listing.availableQuantity <= org.maxCapacityKg * 0.7) {
+  } else if (mass <= org.maxCapacityKg * 0.7) {
     capacityMatch = 15;
-  } else if (listing.availableQuantity <= org.maxCapacityKg) {
+  } else if (mass <= org.maxCapacityKg) {
     capacityMatch = 10;
   } else {
     capacityMatch = 0;
@@ -94,21 +98,16 @@ function scoreRecipient(listing: FoodListing, org: Organization): MatchResult {
 
   // 5. Pickup feasibility (0–10)
   const now = getSafeDate();
-  const hours = now.getHours();
-  const opHours = org.operatingHours;
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const range = org.operatingHours.match(/^\s*(1[0-2]|0?[1-9]):([0-5]\d)\s*(AM|PM)\s*[-–—]\s*(1[0-2]|0?[1-9]):([0-5]\d)\s*(AM|PM)\s*$/i);
   let pickupFeasibility = 10;
-  const openMatch = opHours.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
-  const closeMatch = opHours.match(/–\s*(\d{1,2}):(\d{2})\s*(AM|PM)/i);
-  if (openMatch && closeMatch) {
-    let openHour = parseInt(openMatch[1]);
-    if (openMatch[3].toUpperCase() === 'PM' && openHour !== 12) openHour += 12;
-    if (openMatch[3].toUpperCase() === 'AM' && openHour === 12) openHour = 0;
-    let closeHour = parseInt(closeMatch[1]);
-    if (closeMatch[3].toUpperCase() === 'PM' && closeHour !== 12) closeHour += 12;
-    if (closeMatch[3].toUpperCase() === 'AM' && closeHour === 12) closeHour = 0;
-    if (hours < openHour || hours >= closeHour) {
-      pickupFeasibility = 4;
-    }
+  if (range) {
+    const clock = (hour: string, minute: string, period: string) =>
+      (Number(hour) % 12 + (period.toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(minute);
+    const open = clock(range[1], range[2], range[3]);
+    const close = clock(range[4], range[5], range[6]);
+    const isOpen = open > close ? minutes >= open || minutes < close : minutes >= open && minutes < close;
+    if (!isOpen) pickupFeasibility = 4;
   }
 
   const rawScore = categoryMatch + capacityMatch + storageMatch + distanceScore + pickupFeasibility;

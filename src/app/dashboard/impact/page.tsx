@@ -133,7 +133,7 @@ export default function ImpactPage() {
         <p className="text-xs text-forest-700">
           {isDemo
             ? 'Demo Mode: These figures are derived from simulated transactions and do not represent verified real-world impact. Meal and CO₂ estimates use standard conversion factors.'
-            : 'This report is scoped to your account and counts only delivered rescues linked to your organization or volunteer assignments. In this build, operational records are stored in this browser and are not yet shared across devices or separate users.'}
+            : 'This report is scoped to your account and counts only delivered rescues linked to your organization or volunteer assignments. Operational records are shared through your configured database. Refresh to retrieve recent changes.'}
         </p>
       </div>
 

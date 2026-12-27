@@ -1,9 +1,8 @@
 // ──────────────────────────────────────────────
 // FreshLoop AI — LocalStorage Persistence Store
 // ──────────────────────────────────────────────
-// Client-side state management with localStorage
-// persistence. Separates data-access from UI so
-// it can be replaced with Supabase later.
+// Demo data persists locally. Signed-in snapshots stay in memory;
+// operations.ts writes through the database gateway and refreshes this store.
 
 import type {
   AppState,
@@ -13,7 +12,6 @@ import type {
   PickupAssignment,
   ImpactRecord,
   Organization,
-  UserRole,
 } from './types';
 import {
   seedUsers,
@@ -23,45 +21,68 @@ import {
   createSeedImpact,
 } from './seed-data';
 import { generateId, estimateMeals, estimateCO2Saved, getSafeDate } from './utils';
+import { claimError, listingError, inventoryQuantity, quantityInKg, timingError, validRescueTransition, validTimestamp } from './food-validation';
+import { isPermittedRescueTransition } from './auth-validation';
+import { matchRecipients } from './matching-engine';
+import { isAppState } from './state-validation';
 
-const STORE_KEY = 'freshloop-ai-demo-state';
+let accountScope: string | null = null;
+const storeKey = () => accountScope ? `freshloop-account-${accountScope}` : 'freshloop-ai-demo-state';
+export function setAccountScope(userId: string | null): void {
+  if (accountScope === userId) return;
+  accountScope = userId;
+  persistenceWarning = '';
+  pendingRecovery = null;
+  unreadableStorage = false;
+  memoryState = null;
+  loadState();
+  notify();
+}
 
 // ── State Initialization ──────────────────────
 
 function getDefaultState(): AppState {
   return {
     currentUser: null,
-    users: seedUsers,
-    organizations: seedOrganizations,
-    foodListings: createSeedListings(),
-    rescueRequests: createSeedRescues(),
+    users: accountScope ? [] : structuredClone(seedUsers),
+    organizations: accountScope ? [] : structuredClone(seedOrganizations),
+    foodListings: accountScope ? [] : createSeedListings(),
+    rescueRequests: accountScope ? [] : createSeedRescues(),
     pickupAssignments: [],
-    impactRecords: createSeedImpact(),
+    impactRecords: accountScope ? [] : createSeedImpact(),
     isInitialized: true,
     lastUpdated: getSafeDate().toISOString(),
   };
 }
 
 let memoryState: AppState | null = null;
+let persistenceWarning = '';
+let unreadableStorage = false;
+let pendingRecovery: {key: string; raw: string} | null = null;
+export function getPersistenceWarning(): string { return persistenceWarning; }
 
 function loadState(): AppState {
   if (memoryState) return memoryState;
 
-  if (typeof window === 'undefined') {
+  if (accountScope || typeof window === 'undefined') {
     memoryState = getDefaultState();
     return memoryState;
   }
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as AppState;
-      if (parsed.isInitialized) {
+    const raw = localStorage.getItem(storeKey());
+    if (raw !== null) {
+      let parsed: unknown;
+      try { parsed = JSON.parse(raw); } catch { /* Retain even truncated JSON. */ }
+      if (isAppState(parsed)) {
         memoryState = parsed;
         return memoryState;
       }
+      // Saving is blocked until this payload has a recoverable copy.
+      pendingRecovery = {key: storeKey(), raw};
     }
   } catch {
-    // Corrupted state — reset
+    // Do not overwrite an existing payload that could not be read.
+    unreadableStorage = true;
   }
   memoryState = getDefaultState();
   saveState(memoryState);
@@ -70,12 +91,26 @@ function loadState(): AppState {
 
 function saveState(state: AppState): void {
   memoryState = state;
-  if (typeof window === 'undefined') return;
+  if (accountScope || typeof window === 'undefined') return;
+  if (unreadableStorage) {
+    persistenceWarning = 'Browser storage could not be read. Changes exist only in this tab. Reload when storage is available to recover saved data.';
+    return;
+  }
   state.lastUpdated = getSafeDate().toISOString();
+  if (pendingRecovery) {
+    try {
+      localStorage.setItem(`${pendingRecovery.key}:invalid-backup`, pendingRecovery.raw);
+      pendingRecovery = null;
+    } catch {
+      persistenceWarning = 'Saved data is unreadable and could not be backed up. It has been preserved. Changes exist only in this tab until storage becomes available.';
+      return;
+    }
+  }
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(state));
+    localStorage.setItem(storeKey(), JSON.stringify(state));
+    persistenceWarning = '';
   } catch {
-    console.error('Failed to persist state to localStorage');
+    persistenceWarning = 'Browser storage is unavailable. Changes exist only in this tab and may be lost on reload.';
   }
 }
 
@@ -84,9 +119,24 @@ function saveState(state: AppState): void {
 type Listener = () => void;
 const listeners = new Set<Listener>();
 
+function onStorage(event: StorageEvent): void {
+  if (accountScope || (event.key !== storeKey() && event.key !== null)) return;
+  if (event.storageArea && event.storageArea !== localStorage) return;
+  memoryState = null;
+  pendingRecovery = null;
+  unreadableStorage = false;
+  persistenceWarning = '';
+  notify();
+}
+
 export function subscribe(listener: Listener): () => void {
+  // One browser event should invalidate a snapshot once, regardless of consumer count.
+  if (typeof window !== 'undefined' && !listeners.size) window.addEventListener('storage', onStorage);
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  return () => {
+    listeners.delete(listener);
+    if (typeof window !== 'undefined' && !listeners.size) window.removeEventListener('storage', onStorage);
+  };
 }
 
 function notify(): void {
@@ -95,22 +145,47 @@ function notify(): void {
 
 // ── Public API ────────────────────────────────
 
+export function getAccountScope(): string | null { return accountScope; }
+export function setDataWarning(scope: string, message: string): void {
+  if (accountScope !== scope) return;
+  persistenceWarning = message; notify();
+}
+export function replaceAccountData(scope: string, snapshot: AppState): boolean {
+  if (accountScope !== scope) return false;
+  if (!isAppState(snapshot)) throw new Error('The server returned an invalid data snapshot.');
+  memoryState = {...snapshot, currentUser: loadState().currentUser};
+  persistenceWarning = ''; notify(); return true;
+}
 export function getState(): AppState {
   return loadState();
 }
 
-export function resetDemo(): void {
-  const state = getDefaultState();
-  saveState(state);
+export function resetDemo(): boolean {
+  if (accountScope) throw new Error('Reset is available only in demo mode.');
+  const next = getDefaultState();
+  // Unlike ordinary demo edits, a destructive reset must commit before changing the UI.
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(storeKey(), JSON.stringify(next));
+    } catch {
+      persistenceWarning = 'The reset was not saved. Browser storage is unavailable. Changes in this tab may be lost on reload.';
+      notify();
+      return false;
+    }
+  }
+  pendingRecovery = null;
+  unreadableStorage = false;
+  persistenceWarning = '';
+  memoryState = next;
   notify();
+  return true;
 }
 
 // ── User / Auth ───────────────────────────────
 
 export function setCurrentUser(user: DemoUser | null): void {
   const state = loadState();
-  state.currentUser = user;
-  saveState(state);
+  saveState({...state, currentUser:user});
   notify();
 }
 
@@ -127,49 +202,6 @@ export function getOrganizations(): Organization[] {
 export function getOrganization(id: string): Organization | undefined {
   if (!id) return undefined;
   return loadState().organizations.find((o) => o.id === id);
-}
-
-/**
- * Creates a browser-local organization profile for a newly authenticated donor
- * or recipient when there is not yet a persisted Supabase organization record.
- * The id is stable per account so locally created listings use the same owner.
- *
- * This is localStorage-backed scaffolding, not shared server-side persistence.
- */
-export function ensureAccountOrganization(params: {
-  userId: string;
-  organizationId?: string | null;
-  organizationName?: string | null;
-  role: UserRole;
-}): string | null {
-  if (params.role !== 'donor' && params.role !== 'recipient') return null;
-
-  const organizationId = params.organizationId?.trim() || `account-org-${params.userId}`;
-  const state = loadState();
-  const existing = state.organizations.find((organization) => organization.id === organizationId);
-  if (existing) return organizationId;
-
-  const organization: Organization = {
-    id: organizationId,
-    name: params.organizationName?.trim() || 'My Organization',
-    type: params.role === 'donor' ? 'restaurant' : 'ngo',
-    address: 'Not provided',
-    area: 'Not provided',
-    city: 'Not provided',
-    contactPhone: '',
-    categories: [],
-    storageCapabilities: [],
-    maxCapacityKg: 0,
-    operatingHours: 'Not specified',
-    isVerified: false,
-  };
-
-  saveState({
-    ...state,
-    organizations: [...state.organizations, organization],
-  });
-  notify();
-  return organizationId;
 }
 
 export function getRecipientOrgs(): Organization[] {
@@ -200,14 +232,19 @@ export function getDonorListings(donorId: string): FoodListing[] {
 
 export function getActiveListings(): FoodListing[] {
   return loadState().foodListings.filter(
-    (l) => l.status === 'posted' || l.status === 'partially_claimed'
+    (l) => !claimError(l)
   );
 }
 
 export function addFoodListing(
   listing: Omit<FoodListing, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'availableQuantity'>
 ): FoodListing {
+  if (accountScope) throw new Error('Live listings must be saved through the server.');
+  const error = listingError(listing);
+  if (error) throw new Error(error);
   const state = loadState();
+  const actor = state.currentUser;
+  if ((typeof window !== 'undefined' && !actor) || (actor && (actor.role !== 'admin' && actor.role !== 'donor' || actor.id !== listing.donorId || actor.organizationId !== listing.organizationId))) throw new Error('Only the owning donor can post a listing.');
   const now = getSafeDate().toISOString();
   const newListing: FoodListing = {
     ...listing,
@@ -226,8 +263,14 @@ export function addFoodListing(
 }
 
 export function updateListingStatus(id: string, status: FoodListing['status']): void {
+  if (accountScope) throw new Error('Live inventory must be updated through the server.');
   const state = loadState();
   const now = getSafeDate().toISOString();
+  const actor = state.currentUser;
+  const listing = state.foodListings.find(item => item.id === id);
+  if (!listing || (typeof window !== 'undefined' && !actor)) return;
+  if (actor && actor.role !== 'admin' && (actor.role !== 'donor' || actor.id !== listing.donorId
+      || actor.organizationId !== listing.organizationId)) return;
   const updated = state.foodListings.map((l) =>
     l.id === id ? { ...l, status, updatedAt: now } : l
   );
@@ -265,17 +308,26 @@ export function createRescueRequest(params: {
   matchExplanation: string;
 }): RescueRequest | { error: string } {
   const state = loadState();
+  if (accountScope) return {error:'Live claims must be saved through the server.'};
   const listing = state.foodListings.find((l) => l.id === params.listingId);
+  const actor = state.currentUser;
+  if ((typeof window !== 'undefined' && !actor) || (actor && (!['recipient','admin'].includes(actor.role) || params.recipientId !== actor.id || params.recipientOrgId !== actor.organizationId))) return {error:'Only the receiving account can claim food.'};
 
   if (!listing) return { error: 'Listing not found.' };
-  if (listing.status === 'expired' || listing.status === 'cancelled') {
-    return { error: 'This listing is no longer available.' };
-  }
-  if (params.quantity <= 0) {
-    return { error: 'Requested quantity must be greater than zero.' };
+  const unavailable = claimError(listing);
+  if (unavailable) return { error: unavailable };
+  if (!inventoryQuantity(params.quantity)) {
+    return { error: params.quantity <= 0 ? 'Requested quantity must be greater than zero.' : 'Requested quantity must be finite with at most two decimal places.' };
   }
   if (params.quantity > listing.availableQuantity) {
     return { error: `Only ${listing.availableQuantity} ${listing.unit} available.` };
+  }
+
+  if (actor) {
+    const org = state.organizations.find(o => o.id === actor.organizationId);
+    if (!org) return {error:'A recipient organization is required.'};
+    const match = matchRecipients({...listing, availableQuantity:params.quantity}, [org])[0];
+    if (!match.isEligible) return {error:match.ineligibilityReason ?? 'This organization is ineligible.'};
   }
 
   // Prevent duplicate active rescues from same recipient for same listing
@@ -311,7 +363,7 @@ export function createRescueRequest(params: {
     updatedAt: now,
   };
 
-  const remaining = listing.availableQuantity - params.quantity;
+  const remaining = Math.round((listing.availableQuantity - params.quantity) * 100) / 100;
   const newStatus: FoodListing['status'] = remaining <= 0 ? 'fully_claimed' : 'partially_claimed';
 
   const updatedListings = state.foodListings.map((l) =>
@@ -332,11 +384,23 @@ export function createRescueRequest(params: {
 export function updateRescueStatus(
   rescueId: string,
   status: RescueRequest['status'],
-  extra?: { cancellationReason?: string; volunteerId?: string }
+  extra?: { cancellationReason?: string; volunteerId?: string; actor?: DemoUser }
 ): RescueRequest | undefined {
   const state = loadState();
+  if (accountScope) return undefined;
   const rescue = state.rescueRequests.find((r) => r.id === rescueId);
-  if (!rescue) return undefined;
+  if (!rescue || !validRescueTransition(rescue.status, status)) return undefined;
+  const actor = state.currentUser ?? (typeof window === 'undefined' ? extra?.actor : undefined);
+  if (typeof window !== 'undefined' && !actor) return undefined;
+  const sourceListing = state.foodListings.find(l => l.id === rescue.listingId);
+  if (extra?.volunteerId && actor && (extra.volunteerId !== actor.id || !['volunteer','admin'].includes(actor.role))) return undefined;
+  if (actor && !isPermittedRescueTransition({role: actor.role, currentStatus: rescue.status,
+    targetStatus: status, isAssignedVolunteer: rescue.volunteerId === actor.id,
+    isListingDonor: sourceListing?.donorId === actor.id, isRecipient: rescue.recipientId === actor.id}).permitted) return undefined;
+  if (rescue.status === status) return rescue;
+  if (['pickup_scheduled','collected'].includes(status) && (!sourceListing || timingError(sourceListing) || ['cancelled','expired'].includes(sourceListing.status))) return undefined;
+  if (status === 'delivered' && (!sourceListing || !validTimestamp(sourceListing.expiresAt) || Date.parse(sourceListing.expiresAt)<=Date.now())) return undefined;
+  if (status === 'delivered' && (!sourceListing || quantityInKg(sourceListing,rescue.quantity) === null)) return undefined;
 
   const now = getSafeDate().toISOString();
   const updatedRescue: RescueRequest = {
@@ -370,9 +434,9 @@ export function updateRescueStatus(
           recipientOrgId: rescue.recipientOrgId,
           foodName: listing.foodName,
           category: listing.category,
-          quantityKg: rescue.quantity,
-          estimatedMeals: estimateMeals(rescue.quantity, listing.category),
-          estimatedCO2SavedKg: estimateCO2Saved(rescue.quantity),
+          quantityKg: quantityInKg(listing, rescue.quantity) ?? 0,
+          estimatedMeals: estimateMeals(quantityInKg(listing, rescue.quantity) ?? 0, listing.category),
+          estimatedCO2SavedKg: estimateCO2Saved(quantityInKg(listing, rescue.quantity) ?? 0),
           completedAt: now,
         };
         updatedImpactRecords = [impact, ...updatedImpactRecords];
@@ -383,10 +447,12 @@ export function updateRescueStatus(
       if (rescue.status !== 'cancelled' && rescue.status !== 'delivered') {
         updatedRescue.cancelledAt = now;
         updatedRescue.cancellationReason = extra?.cancellationReason || 'Cancelled by user';
-        updatedListings = updatedListings.map((l) => {
+        if (rescue.status !== 'collected') updatedListings = updatedListings.map((l) => {
           if (l.id !== rescue.listingId) return l;
-          const restoredQty = Math.min(l.quantity, l.availableQuantity + rescue.quantity);
+          const restoredQty = Math.min(l.quantity, Math.round((l.availableQuantity + rescue.quantity) * 100) / 100);
           const restoredStatus: FoodListing['status'] =
+            l.status === 'cancelled' || l.status === 'draft' ? l.status :
+            l.status === 'expired' || timingError(l) ? 'expired' :
             restoredQty >= l.quantity ? 'posted' : 'partially_claimed';
           return {
             ...l,
@@ -406,6 +472,12 @@ export function updateRescueStatus(
   saveState({
     ...state,
     rescueRequests: updatedRescues,
+    pickupAssignments: state.pickupAssignments.map(a => a.rescueRequestId !== rescueId || a.status === 'cancelled' ? a : {
+      ...a,
+      status: status === 'cancelled' ? 'cancelled' : status === 'collected' ? 'picked_up' : status === 'delivered' ? 'delivered' : a.status,
+      actualPickupTime: status === 'collected' ? now : a.actualPickupTime,
+      deliveryTime: status === 'delivered' ? now : a.deliveryTime,
+    }),
     foodListings: updatedListings,
     impactRecords: updatedImpactRecords,
   });
@@ -464,6 +536,16 @@ export function createPickupAssignment(params: {
   notes: string;
 }): PickupAssignment {
   const state = loadState();
+  if (accountScope) throw new Error('Live pickups must be scheduled through the server.');
+  const rescue = state.rescueRequests.find(r => r.id === params.rescueRequestId);
+  const actor = state.currentUser;
+  if ((typeof window !== 'undefined' && !actor) || (actor && (!['volunteer','admin'].includes(actor.role) || params.volunteerId !== actor.id))) throw new Error('Only a volunteer can assign their own pickup.');
+  if (!rescue || rescue.status !== 'accepted') throw new Error('Rescue is not available for pickup.');
+  if (!params.volunteerId.trim() || !validTimestamp(params.scheduledPickupTime) || Date.parse(params.scheduledPickupTime) <= Date.now()) throw new Error('A volunteer and future pickup time are required.');
+  const listing = state.foodListings.find(l => l.id === rescue.listingId);
+  if (!listing || timingError(listing) || ['draft','cancelled','expired'].includes(listing.status)
+    || Date.parse(params.scheduledPickupTime) > Math.min(Date.parse(listing.safePickupDeadline), Date.parse(listing.expiresAt))) throw new Error('Schedule pickup before the safe deadline.');
+  if (state.pickupAssignments.some(a => a.rescueRequestId === rescue.id && a.status !== 'cancelled')) throw new Error('A pickup is already assigned.');
   const now = getSafeDate().toISOString();
   const assignment: PickupAssignment = {
     id: `pickup-${generateId()}`,
@@ -504,32 +586,22 @@ export function updatePickupAssignment(
 ): void {
   const state = loadState();
   const assignment = state.pickupAssignments.find((a) => a.id === id);
-  if (!assignment) return;
+  if (!assignment || accountScope) return;
+  const actor = state.currentUser;
+  if ((typeof window !== 'undefined' && !actor) || (actor && actor.role !== 'admin' && actor.id !== assignment.volunteerId)) return;
 
-  const now = getSafeDate().toISOString();
-  const updatedAssignment: PickupAssignment = {
-    ...assignment,
-    status,
-    actualPickupTime: status === 'picked_up' ? now : assignment.actualPickupTime,
-    deliveryTime: status === 'delivered' ? now : assignment.deliveryTime,
+  if (assignment.status === status) return;
+  const allowed: Record<PickupAssignment['status'], PickupAssignment['status'][]> = {
+    assigned: ['en_route', 'picked_up', 'cancelled'], en_route: ['picked_up', 'cancelled'], picked_up: ['delivered', 'cancelled'], delivered: [], cancelled: [],
   };
-
-  const updatedAssignments = state.pickupAssignments.map((a) =>
-    a.id === id ? updatedAssignment : a
-  );
-
-  saveState({
-    ...state,
-    pickupAssignments: updatedAssignments,
-  });
-
-  if (status === 'picked_up') {
-    updateRescueStatus(assignment.rescueRequestId, 'collected');
-  } else if (status === 'delivered') {
-    updateRescueStatus(assignment.rescueRequestId, 'delivered');
-  } else {
-    notify();
+  if (!allowed[assignment.status].includes(status)) return;
+  if (status === 'en_route') {
+    saveState({...state,pickupAssignments:state.pickupAssignments.map(a => a.id === id ? {...a,status} : a)});
+    notify(); return;
   }
+  const next = status === 'picked_up' ? 'collected' : status === 'delivered' ? 'delivered' : 'cancelled';
+  // The rescue transition updates both records and notifies once.
+  updateRescueStatus(assignment.rescueRequestId, next);
 }
 
 // ── Users ─────────────────────────────────────

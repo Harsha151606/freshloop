@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -20,9 +21,10 @@ import {
   Lock,
   Sparkles,
 } from 'lucide-react';
-import { DemoBanner, Button } from '@/components/ui';
+import { DemoBanner, ButtonLink } from '@/components/ui';
+import { usePersistenceWarning, useOrganizations } from '@/lib/hooks';
 import { useAuth } from '@/lib/auth-context';
-import { getOrganization } from '@/lib/store';
+import { refreshAccountData } from '@/lib/operations';
 import { isAuthorizedForRoute } from '@/lib/auth-validation';
 
 interface NavItem {
@@ -45,19 +47,30 @@ const navItems: NavItem[] = [
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, isDemo, isLoading, signOut } = useAuth();
+  const storageWarning = usePersistenceWarning();
+  const [authError, setAuthError] = useState('');
   const router = useRouter();
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const org = useMemo(() => {
-    return user?.organizationId ? getOrganization(user.organizationId) : undefined;
-  }, [user]);
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const desktop = window.matchMedia('(min-width: 64rem)');
+    const closeOnDesktop = () => { if (desktop.matches) setSidebarOpen(false); };
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => desktop.removeEventListener('change', closeOnDesktop);
+  }, [sidebarOpen]);
+
+  const organizations = useOrganizations();
+  const org = organizations.find(o => o.id === user?.organizationId);
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => { setRefreshing(true); try { await refreshAccountData(); } finally { setRefreshing(false); } };
 
   useEffect(() => {
     if (!isLoading && !user) {
-      router.push('/login');
+      router.replace(isDemo ? '/demo' : '/login');
     }
-  }, [isLoading, user, router]);
+  }, [isLoading, user, isDemo, router]);
 
   if (isLoading || !user) {
     return (
@@ -73,43 +86,41 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const filteredNav = navItems.filter((item) => item.roles.includes(user.role));
 
   const handleLogout = async () => {
-    await signOut();
+    setAuthError('');
+    try { await signOut(); } catch(error) { setAuthError(error instanceof Error ? error.message : 'Unable to sign out.'); }
   };
 
   return (
     <div className="min-h-screen bg-bg">
-      {isDemo && <DemoBanner />}
+      {isDemo ? <DemoBanner /> : <div className="lg:pl-64 bg-forest-50 px-4 py-2 text-center text-xs text-forest-900">Shared database <button className="ml-3 underline cursor-pointer" onClick={refresh} disabled={refreshing}>{refreshing ? 'Refreshing...' : 'Refresh data'}</button></div>}
 
-      {/* Mobile header */}
-      <div className="lg:hidden sticky top-0 z-30 bg-white border-b border-border-subtle px-4 h-14 flex items-center justify-between">
-        <button
-          onClick={() => setSidebarOpen(true)}
-          className="p-2 text-text-secondary hover:text-text cursor-pointer"
-          aria-label="Open menu"
-        >
-          <Menu className="w-5 h-5" />
-        </button>
-        <Link href="/dashboard" className="flex items-center gap-2">
-          <div className="w-7 h-7 bg-forest-600 rounded-[var(--radius-sm)] flex items-center justify-center">
-            <Leaf className="w-4 h-4 text-white" />
+      {authError && <p role="alert" className="bg-red-50 text-red-800 px-4 py-2 text-center text-sm">{authError}</p>}
+      {storageWarning && <p role="alert" className="bg-red-50 text-red-800 px-4 py-2 text-center text-sm">{storageWarning}</p>}
+      {/* The menu stays modal only while the mobile drawer is visible. */}
+      <Dialog.Root open={sidebarOpen} onOpenChange={setSidebarOpen}>
+        <div className="lg:hidden sticky top-0 z-30 bg-white border-b border-border-subtle px-4 h-14 flex items-center justify-between">
+          <Dialog.Trigger asChild>
+            <button type="button" className="p-2 text-text-secondary hover:text-text cursor-pointer" aria-label="Open menu">
+              <Menu className="w-5 h-5" />
+            </button>
+          </Dialog.Trigger>
+          <Link href="/dashboard" className="flex items-center gap-2">
+            <div className="w-7 h-7 bg-forest-600 rounded-[var(--radius-sm)] flex items-center justify-center">
+              <Leaf className="w-4 h-4 text-white" />
+            </div>
+            <span className="text-sm font-bold text-text">
+              Fresh<span className="text-forest-600">Loop</span>
+            </span>
+          </Link>
+          <div className="w-8 h-8 bg-forest-100 rounded-full flex items-center justify-center text-xs font-semibold text-forest-700">
+            {user.avatarInitials}
           </div>
-          <span className="text-sm font-bold text-text">
-            Fresh<span className="text-forest-600">Loop</span>
-          </span>
-        </Link>
-        <div className="w-8 h-8 bg-forest-100 rounded-full flex items-center justify-center text-xs font-semibold text-forest-700">
-          {user.avatarInitials}
         </div>
-      </div>
-
-      {/* Mobile sidebar overlay */}
-      {sidebarOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <div
-            className="fixed inset-0 bg-black/30 backdrop-blur-xs transition-opacity"
-            onClick={() => setSidebarOpen(false)}
-          />
-          <div className="fixed inset-y-0 left-0 w-64 bg-[#f5f7f6] shadow-xl z-50 flex flex-col">
+        <Dialog.Portal>
+          {/* Handle a tap before the dialog library has attached its outside pointer listener. */}
+          <Dialog.Overlay onClick={() => setSidebarOpen(false)} className="fixed inset-0 z-40 bg-black/30 backdrop-blur-xs lg:hidden" />
+          <Dialog.Content aria-describedby={undefined} className="fixed inset-y-0 left-0 z-50 flex w-64 max-w-full flex-col bg-[#f5f7f6] shadow-xl lg:hidden">
+            <Dialog.Title className="sr-only">Dashboard navigation</Dialog.Title>
             <SidebarContent
               user={user}
               isDemo={isDemo}
@@ -119,9 +130,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               onLogout={handleLogout}
               onClose={() => setSidebarOpen(false)}
             />
-          </div>
-        </div>
-      )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       {/* Desktop layout */}
       <div className="flex">
@@ -149,14 +160,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <p className="text-sm text-text-secondary mb-6">
                   Your current account role (<strong className="capitalize">{user.role}</strong>) does not have permission to access this section.
                 </p>
-                <div className="flex gap-3 justify-center">
-                  <Link href="/dashboard">
-                    <Button variant="primary">Go to Dashboard</Button>
-                  </Link>
+                <div className="flex flex-wrap gap-3 justify-center">
+                  <ButtonLink href="/dashboard" variant="primary">Go to Dashboard</ButtonLink>
                   {isDemo && (
-                    <Link href="/demo">
-                      <Button variant="outline">Change Demo Role</Button>
-                    </Link>
+                    <ButtonLink href="/demo" variant="outline">Change Demo Role</ButtonLink>
                   )}
                 </div>
               </div>
@@ -191,7 +198,7 @@ function SidebarContent({
     <div className="flex flex-col h-full">
       {/* Logo */}
       <div className="h-16 px-5 flex items-center justify-between border-b border-border-subtle shrink-0">
-        <Link href="/dashboard" className="flex items-center gap-2.5">
+        <Link href="/dashboard" onClick={onClose} className="flex items-center gap-2.5">
           <div className="w-8 h-8 bg-forest-600 rounded-[var(--radius-sm)] flex items-center justify-center">
             <Leaf className="w-4 h-4 text-white" />
           </div>
@@ -201,7 +208,7 @@ function SidebarContent({
           </span>
         </Link>
         {onClose && (
-          <button onClick={onClose} className="p-1 text-text-muted hover:text-text lg:hidden cursor-pointer">
+          <button type="button" aria-label="Close menu" onClick={onClose} className="p-1 text-text-muted hover:text-text lg:hidden cursor-pointer">
             <X className="w-5 h-5" />
           </button>
         )}
@@ -243,6 +250,7 @@ function SidebarContent({
           return (
             <Link
               key={item.href}
+              aria-current={isActive ? 'page' : undefined}
               href={item.href}
               onClick={onClose}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-[var(--radius-md)] text-sm font-medium transition-colors ${
@@ -272,7 +280,7 @@ function SidebarContent({
         ) : null}
 
         <button
-          onClick={onLogout}
+          onClick={() => { onClose?.(); onLogout(); }}
           className="flex items-center gap-3 px-3 py-2.5 rounded-[var(--radius-md)] text-sm font-medium text-text-secondary hover:bg-red-50 hover:text-red-600 transition-colors w-full cursor-pointer"
         >
           <LogOut className="w-4.5 h-4.5" />

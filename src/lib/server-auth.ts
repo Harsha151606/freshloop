@@ -21,6 +21,7 @@ export interface UserProfile {
 export async function getServerUser() {
   const cookieStore = await cookies();
   const supabase = createClient(cookieStore);
+  if (!supabase) return null;
   const {
     data: { user },
     error,
@@ -35,6 +36,7 @@ export async function getServerUser() {
 export async function getServerProfile(): Promise<UserProfile | null> {
   const cookieStore = await cookies();
   const supabase = createClient(cookieStore);
+  if (!supabase) return null;
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -97,6 +99,7 @@ export async function signOutAction() {
   'use server';
   const cookieStore = await cookies();
   const supabase = createClient(cookieStore);
+  if (!supabase) return null;
   await supabase.auth.signOut();
   redirect('/login');
 }

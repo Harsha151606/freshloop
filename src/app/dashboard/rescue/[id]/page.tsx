@@ -24,7 +24,8 @@ import {
   Textarea,
 } from '@/components/ui';
 import { useFoodListings, useRescueRequests, useMounted, useCurrentUser } from '@/lib/hooks';
-import { getOrganization, updateRescueStatus } from '@/lib/store';
+import { getOrganization } from '@/lib/store';
+import { changeRescueStatus } from '@/lib/operations';
 import {
   formatDateTime,
   categoryLabel,
@@ -32,6 +33,7 @@ import {
   statusLabel,
   minutesFromNow,
 } from '@/lib/utils';
+import { isPermittedRescueTransition } from '@/lib/auth-validation';
 import type { RescueStatus } from '@/lib/types';
 
 export default function RescueDetailsPage() {
@@ -41,6 +43,8 @@ export default function RescueDetailsPage() {
   const allRescues = useRescueRequests();
   const allListings = useFoodListings();
 
+  const [actionError, setActionError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [cancelDialog, setCancelDialog] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [confirmDialog, setConfirmDialog] = useState<RescueStatus | null>(null);
@@ -78,6 +82,8 @@ export default function RescueDetailsPage() {
     );
   }
 
+  const permitted = (targetStatus: RescueStatus) => isPermittedRescueTransition({role:user.role,currentStatus:rescue.status,targetStatus,
+    isAssignedVolunteer:rescue.volunteerId === user.id,isListingDonor:listing.donorId === user.id,isRecipient:rescue.recipientId === user.id}).permitted;
   const donorOrg = getOrganization(listing.organizationId);
   const recipientOrg = getOrganization(rescue.recipientOrgId);
   const timeLeft = minutesFromNow(listing.safePickupDeadline);
@@ -95,7 +101,7 @@ export default function RescueDetailsPage() {
   const nextStatus = (): RescueStatus | null => {
     if (rescue.status === 'cancelled' || rescue.status === 'delivered') return null;
     const idx = statusOrder.indexOf(rescue.status);
-    if (idx < statusOrder.length - 1) return statusOrder[idx + 1] as RescueStatus;
+    if (idx < statusOrder.length - 1 && permitted(statusOrder[idx + 1] as RescueStatus)) return statusOrder[idx + 1] as RescueStatus;
     return null;
   };
 
@@ -106,29 +112,29 @@ export default function RescueDetailsPage() {
     }
   };
 
-  const confirmAdvance = () => {
-    if (!confirmDialog) return;
-    if (confirmDialog === 'pickup_scheduled') {
-      updateRescueStatus(rescue.id, 'pickup_scheduled', { volunteerId: user.id });
-    } else {
-      updateRescueStatus(rescue.id, confirmDialog);
-    }
-    setConfirmDialog(null);
+  const changeStatus = async (status: RescueStatus) => {
+    if (submitting) return;
+    setSubmitting(true); setActionError('');
+    try {
+      await changeRescueStatus(rescue.id, status, {
+        ...(status === 'pickup_scheduled' && user.role === 'volunteer' ? {volunteerId:user.id} : {}),
+        ...(status === 'cancelled' ? {cancellationReason:cancelReason || 'Cancelled by user'} : {}),
+      });
+      setConfirmDialog(null); setCancelDialog(false); setCancelReason('');
+    } catch (error) { setActionError(error instanceof Error ? error.message : 'Unable to update rescue.'); }
+    finally { setSubmitting(false); }
   };
-
-  const handleCancel = () => {
-    updateRescueStatus(rescue.id, 'cancelled', { cancellationReason: cancelReason || 'Cancelled by user' });
-    setCancelDialog(false);
-    setCancelReason('');
-  };
+  const confirmAdvance = () => { if (confirmDialog) void changeStatus(confirmDialog); };
+  const handleCancel = () => { void changeStatus('cancelled'); };
 
   const isCancelled = rescue.status === 'cancelled';
   const isDelivered = rescue.status === 'delivered';
-  const canCancel = !isCancelled && !isDelivered;
+  const canCancel = !isCancelled && !isDelivered && permitted('cancelled');
   const next = nextStatus();
 
   return (
     <div className="max-w-3xl mx-auto space-y-6 animate-fade-in">
+      {actionError && <p role="alert" className="text-red-700">{actionError}</p>}
       {/* Back */}
       <Link
         href="/dashboard"
@@ -319,7 +325,7 @@ export default function RescueDetailsPage() {
             <Button variant="outline" onClick={() => setCancelDialog(false)}>
               Keep Rescue
             </Button>
-            <Button variant="destructive" onClick={handleCancel}>
+            <Button variant="destructive" disabled={submitting} onClick={handleCancel}>
               Confirm Cancellation
             </Button>
           </>
@@ -334,6 +340,7 @@ export default function RescueDetailsPage() {
           value={cancelReason}
           onChange={(e) => setCancelReason(e.target.value)}
         />
+        {actionError && <p role="alert" className="mt-3 text-red-700">{actionError}</p>}
       </Dialog>
 
       {/* Confirm Advance Dialog */}
@@ -346,15 +353,16 @@ export default function RescueDetailsPage() {
             <Button variant="outline" onClick={() => setConfirmDialog(null)}>
               Cancel
             </Button>
-            <Button onClick={confirmAdvance}>Confirm</Button>
+            <Button disabled={submitting} onClick={confirmAdvance}>Confirm</Button>
           </>
         }
       >
         <p className="text-sm text-text-secondary">
-          {confirmDialog === 'pickup_scheduled' && 'Confirm that a volunteer has been assigned and pickup is scheduled.'}
+          {confirmDialog === 'pickup_scheduled' && 'Confirm that pickup has been arranged.'}
           {confirmDialog === 'collected' && 'Confirm that the food has been physically collected from the donor.'}
           {confirmDialog === 'delivered' && 'Confirm that the food has been delivered to the recipient. This will complete the rescue and record the impact.'}
         </p>
+        {actionError && <p role="alert" className="mt-3 text-red-700">{actionError}</p>}
       </Dialog>
     </div>
   );

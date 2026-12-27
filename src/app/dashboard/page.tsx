@@ -26,12 +26,14 @@ import {
   useFoodListings,
   useImpactRecords,
   useMounted,
+  useNow,
   useOrganizations,
   useRescueRequests,
 } from '@/lib/hooks';
+import { claimError } from '@/lib/food-validation';
 import { calculateUrgency } from '@/lib/urgency-engine';
 import { categoryLabel, formatTimeRemaining, minutesFromNow, statusLabel } from '@/lib/utils';
-import type { FoodListing, RescueRequest } from '@/lib/types';
+import type { FoodListing } from '@/lib/types';
 
 type Metric = {
   label: string;
@@ -51,6 +53,7 @@ const metricTones = {
 export default function DashboardPage() {
   const { user } = useCurrentUser();
   const mounted = useMounted();
+  const now = useNow();
   const allListings = useFoodListings();
   const rescues = useRescueRequests();
   const impacts = useImpactRecords();
@@ -69,15 +72,11 @@ export default function DashboardPage() {
 
   const ownListings = allListings.filter((listing) => listing.donorId === user.id);
   const activeNetworkListings = allListings.filter(
-    (listing) =>
-      (listing.status === 'posted' || listing.status === 'partially_claimed') &&
-      minutesFromNow(listing.safePickupDeadline) > 0
+    (listing) => !claimError(listing, now)
   );
   const inventoryListings = isDonor ? ownListings : activeNetworkListings;
   const activeInventory = inventoryListings.filter(
-    (listing) =>
-      (listing.status === 'posted' || listing.status === 'partially_claimed') &&
-      minutesFromNow(listing.safePickupDeadline) > 0
+    (listing) => !claimError(listing, now)
   );
 
   const userImpacts = impacts.filter((impact) => {
@@ -102,8 +101,7 @@ export default function DashboardPage() {
       if (isVolunteer) return rescue.volunteerId === user.id || !rescue.volunteerId;
       return true;
     })
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, 3);
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
   const metrics: Metric[] = isDonor
     ? [
@@ -276,7 +274,7 @@ export default function DashboardPage() {
             <p className="mt-1 text-sm text-slate-500">Follow the handoff from acceptance to delivery.</p>
           </div>
           <div className="space-y-3 p-4 sm:p-5">
-            {visibleRescues.map((rescue) => {
+            {visibleRescues.slice(0, 3).map((rescue) => {
               const listing = allListings.find((item) => item.id === rescue.listingId);
               const recipient = organizationById.get(rescue.recipientOrgId);
               const state = rescue.status === 'delivered'
@@ -344,7 +342,7 @@ export default function DashboardPage() {
       </section>
 
       <p className="px-1 text-xs leading-5 text-slate-500">
-        {user.isDemo ? 'Demo workspace: records shown here are local sample data for evaluation.' : 'Impact indicators are estimates based on completed rescues. Operational records are stored in this browser in the current prototype.'}
+        {user.isDemo ? 'Demo workspace: records shown here are local sample data for evaluation.' : 'Impact indicators are estimates based on completed rescues. Operational records are shared through your configured database.'}
       </p>
     </div>
   );

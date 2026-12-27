@@ -15,7 +15,7 @@ import {
   Truck,
   Sparkles,
 } from 'lucide-react';
-import { Button, Input, Card } from '@/components/ui';
+import { Button, ButtonLink, Input, Card } from '@/components/ui';
 import { createClient } from '@/utils/supabase/client';
 import { validateRegistration } from '@/lib/auth-validation';
 import type { UserRole } from '@/lib/types';
@@ -69,9 +69,9 @@ export default function RegisterPage() {
     setFormErrors({});
     setLoading(true);
 
-    const supabase = createClient();
-
     try {
+      const supabase = createClient();
+      if (!supabase) throw new Error('Account sign-in is not configured. You can explore the free demo instead.');
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
@@ -137,16 +137,12 @@ export default function RegisterPage() {
               Click the link to verify your account and activate your organization profile.
             </p>
             <div className="space-y-3">
-              <Link href="/login">
-                <Button variant="primary" className="w-full">
-                  Go to Login
-                </Button>
-              </Link>
-              <Link href="/demo">
-                <Button variant="ghost" className="w-full text-xs text-text-muted">
-                  Or explore Demo Mode meanwhile
-                </Button>
-              </Link>
+              <ButtonLink href="/login" variant="primary" className="w-full">
+                Go to Login
+              </ButtonLink>
+              <ButtonLink href="/demo" variant="ghost" className="w-full text-xs text-text-muted">
+                Or explore Demo Mode meanwhile
+              </ButtonLink>
             </div>
           </Card>
         </div>
@@ -395,11 +391,9 @@ export default function RegisterPage() {
                   <span className="font-semibold text-text">Hackathon Demo?</span> Instant sandbox roles available.
                 </div>
               </div>
-              <Link href="/demo">
-                <Button size="sm" variant="secondary" className="text-xs whitespace-nowrap">
-                  Explore Demo
-                </Button>
-              </Link>
+              <ButtonLink href="/demo" size="sm" variant="secondary" className="text-xs whitespace-nowrap">
+                Explore Demo
+              </ButtonLink>
             </div>
           </div>
         </Card>

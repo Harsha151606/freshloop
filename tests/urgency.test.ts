@@ -57,6 +57,7 @@ test('urgency: less than 1 hour remaining yields maximum time score and critical
   const imminent = createMockListing({
     expiresAt: new Date(baseTime + 45 * 60000).toISOString(),
     safePickupDeadline: new Date(baseTime + 40 * 60000).toISOString(),
+    quantity: 55,
     availableQuantity: 55,
     storageRequirement: 'hot_holding',
   });
@@ -73,6 +74,7 @@ test('urgency: rankListingsByUrgency orders eligible urgent listings ahead of lo
     id: 'urgent-item',
     expiresAt: new Date(baseTime + 50 * 60000).toISOString(),
     safePickupDeadline: new Date(baseTime + 40 * 60000).toISOString(),
+    quantity: 40,
     availableQuantity: 40,
   });
   const relaxed = createMockListing({
@@ -92,4 +94,32 @@ test('urgency: rankListingsByUrgency orders eligible urgent listings ahead of lo
   assert.strictEqual(ranked[0].listing.id, 'urgent-item');
   assert.strictEqual(ranked[1].listing.id, 'relaxed-item');
   assert.strictEqual(ranked[2].listing.id, 'expired-item');
+});
+
+test('urgency: reject impossible calendar days before matching', () => {
+  const now = Date.parse('2031-01-15T00:00:00Z');
+  for (const expiresAt of ['2031-02-29T10:00:00Z','2031-04-31T14:30:00+05:30','2031-02-30T10:00:00Z']) {
+    const listing = createMockListing({safePickupDeadline:'2031-01-30T12:00:00Z', expiresAt});
+    assert.equal(calculateUrgency(listing,now).isEligible, false, expiresAt);
+  }
+});
+
+test('urgency: invalid deadlines never produce a nonfinite display time on a closed listing', () => {
+  const result = calculateUrgency(createMockListing({status:'cancelled', safePickupDeadline:'invalid'}));
+  assert.equal(result.isEligible, false);
+  assert.equal(result.timeRemainingMinutes, 0);
+});
+
+test('urgency: leap days and fractional seconds with offsets remain valid', () => {
+  const listing = createMockListing({safePickupDeadline:'2032-02-29T12:00:00.123456+05:30',expiresAt:'2032-02-29T12:00:01.000+05:30'});
+  assert.equal(calculateUrgency(listing, Date.parse('2032-02-29T06:29:59Z')).isEligible, true);
+});
+
+test('stored demo data rejects impossible dates instead of rolling them forward', async () => {
+  const { isAppState } = await import('../src/lib/state-validation');
+  const state = {isInitialized:true, lastUpdated:new Date().toISOString(), users:[], organizations:[], currentUser:null,
+    foodListings:[createMockListing()], rescueRequests:[], pickupAssignments:[], impactRecords:[]};
+  assert.ok(isAppState(state));
+  state.foodListings[0].preparedAt = '2025-02-29T01:00:00Z';
+  assert.equal(isAppState(state), false);
 });
