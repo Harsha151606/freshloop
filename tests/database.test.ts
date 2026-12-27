@@ -1,11 +1,11 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp';
 
 // Run the actual migration chain under PostgreSQL, emulating Supabase's auth schema.
-test('PostgreSQL policies and rescue transactions', async (t) => {
+async function createDatabase(t: TestContext) {
   const db = await PGlite.create({ extensions: { uuid_ossp } });
   t.after(() => db.close());
   await db.exec(`
@@ -18,10 +18,64 @@ test('PostgreSQL policies and rescue transactions', async (t) => {
     alter default privileges in schema public grant all on tables to authenticated,anon;
     alter default privileges in schema public grant execute on functions to authenticated,anon;
   `);
-  for (const name of readdirSync('supabase/migrations').sort()) {
+  return db;
+}
+
+const migrations = readdirSync('supabase/migrations').filter(name => name.endsWith('.sql')).sort();
+const migration = (name: string) => readFileSync('supabase/migrations/' + name, 'utf8');
+
+test('migration six preserves existing listings, rescues and the full range of historical weights', async (t) => {
+  const db = await createDatabase(t);
+  for (const name of migrations.slice(0, 5)) await db.exec(migration(name));
+  assert.equal(migrations[5], '20261226000003_harden_identity_and_claims.sql');
+  const donor = '152c9cc3-2272-4a78-9139-6312517f6e01';
+  const recipient = '152c9cc3-2272-4a78-9139-6312517f6e02';
+  await db.exec(`
+    insert into auth.users (id,email,raw_user_meta_data) values
+      ('${donor}','donor@example.test','{"role":"donor","organization_name":"Donor"}'),
+      ('${recipient}','recipient@example.test','{"role":"recipient","organization_name":"Recipient"}');
+    update public.organizations set is_verified=true, max_capacity_kg=100
+      where id='org-${recipient}';
+    set role authenticated;
+    set request.jwt.claim.sub='${donor}';
+    select public.post_listing('Rice','produce',8,'kg',null,now()+interval '2 days',
+      now()+interval '1 day','Market','ambient','{}','');
+    select public.post_listing('Bread','bakery',5,'packs',null,now()+interval '2 days',
+      now()+interval '1 day','Market','ambient','{}','');
+    set request.jwt.claim.sub='${recipient}';
+    select public.accept_food_listing(id,2) from public.food_listings where unit='kg';
+    select public.advance_rescue(id,'pickup_scheduled') from public.rescue_requests;
+    set request.jwt.claim.sub='${donor}';
+    select public.advance_rescue(id,'collected') from public.rescue_requests;
+    set request.jwt.claim.sub='${recipient}';
+    select public.advance_rescue(id,'delivered') from public.rescue_requests;
+    reset role;
+    update public.impact_records set quantity_kg=99999999.99;
+  `);
+  const snapshot = async () => {
+    const rows = [];
+    for (const table of ['auth.users', 'public.users', 'public.profiles', 'public.organizations',
+      'public.food_listings', 'public.rescue_requests', 'public.impact_records']) {
+      const result = await db.query(`select to_jsonb(t) - 'weight_per_unit_kg' as row from ${table} t order by id`);
+      assert.ok(result.rows.length > 0, table);
+      rows.push(result.rows);
+    }
+    return rows;
+  };
+  const before = await snapshot();
+  await db.exec(migration(migrations[5]));
+  assert.deepEqual(await snapshot(), before);
+  const result = await db.query('select quantity_kg::text as kg from public.impact_records');
+  assert.deepEqual(result.rows, [{ kg: '99999999.99000000' }]);
+  assert.equal((await db.query('select id from food_listings where weight_per_unit_kg is not null')).rows.length, 0);
+});
+
+test('PostgreSQL policies and rescue transactions', async (t) => {
+  const db = await createDatabase(t);
+  for (const name of migrations) {
     if (name.endsWith('_secure_operations.sql'))
       await db.exec(readFileSync('supabase/preflight.sql', 'utf8'));
-    await db.exec(readFileSync('supabase/migrations/' + name, 'utf8'));
+    await db.exec(migration(name));
   }
   const access = await db.query<Record<string, number>>(readFileSync('supabase/verify-access.sql', 'utf8'));
   for (const [check, failures] of Object.entries(access.rows[0])) assert.equal(Number(failures), 0, check);

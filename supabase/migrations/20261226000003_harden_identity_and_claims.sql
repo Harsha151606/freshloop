@@ -4,7 +4,9 @@
 alter table public.food_listings add column weight_per_unit_kg numeric(13,6)
   check (weight_per_unit_kg > 0 and weight_per_unit_kg <= 1000000
     and quantity * weight_per_unit_kg <= 1000000);
-alter table public.impact_records alter column quantity_kg type numeric(15,8);
+-- Preserve all eight integer digits of numeric(10,2) while allowing the
+-- eight fractional digits from quantity (2) times measured unit weight (6).
+alter table public.impact_records alter column quantity_kg type numeric(16,8);
 
 create function freshloop_private.post_measured_listing(p_food_name text,p_category public.food_category,p_quantity numeric,
   p_unit text,p_prepared_at timestamptz,p_expires_at timestamptz,p_deadline timestamptz,

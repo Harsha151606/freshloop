@@ -40,6 +40,7 @@ select
       and not has_function_privilege('anon',oid,'EXECUTE'))) as invalid_rpc_access,
   (select count(*) from (values ('auth.users','on_auth_user_created'),
     ('public.profiles','check_profile_role_update'),
-    ('public.rescue_requests','check_rescue_handoff')) t(tbl,trg)
+    ('public.rescue_requests','check_rescue_handoff'),
+    ('public.impact_records','measure_impact')) t(tbl,trg)
     where not exists(select 1 from pg_trigger where tgrelid=to_regclass(tbl)
       and tgname=trg and tgenabled in ('O','A'))) as missing_triggers;

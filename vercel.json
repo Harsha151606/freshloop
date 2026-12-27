@@ -1,7 +1,8 @@
 {
+  "installCommand": "npm ci --no-audit --no-fund --ignore-scripts",
   "git": {
     "deploymentEnabled": {
-      "main": false,
+      "main": true,
       "qa-local-20261227": false,
       "stabilize/qa-merge-20261227": false
     }

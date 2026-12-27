@@ -68,7 +68,7 @@ The smoke command starts and stops a loopback server on port 3737. Use a live-mo
 
 Use a clean shell with both Supabase variables unset and Chrome installed. Install the e2e dependencies first. Run `NEXT_PUBLIC_DEMO_MODE=true npm run build` followed by `NEXT_PUBLIC_DEMO_MODE=true npm run smoke:demo`. Chrome connects only to the local app. The test checks mobile focus, CSV review, measured weight, reservation, delivery and the impact dashboard.
 
-GitHub Actions runs the account-mode smoke checks and the isolated Chrome demo separately. Dependency checks inspect the installed tree locally. CI skips online advisory requests. Automatic Vercel deployment from main is disabled in `vercel.json` to keep this merge separate from the database rollout. Review that setting after validating the sixth migration in staging.
+GitHub Actions runs the account-mode smoke checks and the isolated Chrome demo separately. Dependency checks inspect the installed tree locally. CI skips online advisory requests. Vercel deploys `main` automatically after the database rollout. Both QA branches remain excluded in `vercel.json`. Before pushing future database-dependent changes, verify the matching migration in staging and apply it to the target database. Vercel builds do not run database migrations.
 
 ## Code map
 

@@ -28,7 +28,12 @@ const history = {
     '20261224130213',
     '53076e055a5391b22425c65b5f1466e75b32bb4a5399091cfe88676a21138863',
   ],
+  '20261226000003_harden_identity_and_claims.sql': [
+    '20261227170921',
+    'f216badd3645c2f839d2c5e0d2eaaf73b13b95b9bf8826d683694f023c5b07c4',
+  ],
 };
+const latest = Object.values(history).map(([version]) => version).sort().at(-1);
 const files = readdirSync(source)
   .filter((f) => f.endsWith('.sql'))
   .sort();
@@ -48,7 +53,7 @@ for (const file of files) {
       digest,
       'Already applied SQL changed in ' + file
     );
-  else assert.ok(version > '20261224130213', 'New migrations must follow the staging history');
+  else assert.ok(version > latest, 'New migrations must follow the staging history');
   assert.ok(!versions.has(version), 'Duplicate migration version ' + version);
   versions.add(version);
   writeFileSync(join(migrations, version + file.slice(14)), contents, { flag: 'wx' });

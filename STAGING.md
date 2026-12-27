@@ -1,12 +1,20 @@
-# FreshLoop staging verification · 24 December 2026
+# FreshLoop staging verification · 27 December 2026
+
+## Migration six
+
+The hosted staging database had the first five migrations and no user or application rows. A rollback-only rehearsal created synthetic donor and recipient accounts, listings in kilograms and packs, and a completed rescue. The upgrade preserved the original rows, including the maximum historical weight of 99,999,999.99 kg. The new column type `numeric(16,8)` keeps all eight integer digits and supports eight fractional digits.
+
+The hosted release wrapped the migration SQL in a single transaction with a short lock timeout, before-and-after comparisons of both altered tables, and access checks. The digest in `scripts/staging-history.mjs` covers the canonical file inside that wrapper. All eight access checks passed. A separate staging transaction rejected an overweight claim and delivered 2.51 packs at 2.123457 kg per pack. It recorded 5.32987707 kg and left 5.49 packs available. The transaction rolled back. Row counts and fingerprints matched the baseline for Auth users and all nine application tables.
+
+## Earlier checks through migration five · 24 December 2026
 
 The production build ran locally against a separate Supabase staging project using synthetic accounts. No production data was copied. No hosted email delivery was attempted.
 
-## Follow-up security review
+### Follow-up security review
 
 [Review and remaining checks](SECURITY-REVIEW.md) · All 53 automated tests and the extended local browser suite passed on the fifth migration. The eight hosted database access checks returned zero findings.
 
-## Original hosted results through migration four
+### Original hosted results through migration four
 
 | Workflow | Verified outcome |
 | --- | --- |
@@ -32,6 +40,7 @@ The staging database was empty. All seven preflight queries returned zero findin
 | 20261224000001 | 20261224083213 | secure_operations |
 | 20261224090000 | 20261224083413 | private_operations_and_indexes |
 | 20261224124540 | 20261224130213 | enforce_workflow_guards |
+| 20261226000003 | 20261227170921 | harden_identity_and_claims |
 
 The fourth migration moved privileged implementations into the private schema, preserved the public API, enabled RLS on the two private tables and indexed five foreign keys. Keep freshloop_private outside the exposed schemas. Tables without client policies intentionally deny direct access.
 
