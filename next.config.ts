@@ -7,6 +7,7 @@ import { checkPublicConfig } from './src/lib/validate-config';
 checkPublicConfig(process.env);
 
 const nextConfig: NextConfig = {
+  experimental: { agentUpgrade: false },
   poweredByHeader: false,
   async redirects() {
     // Keep signup, confirmation and login cookies on one local origin.

@@ -1,10 +1,11 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui';
+
 import { PagedList } from '@/components/paged-list';
 
 import { useState, useEffect } from 'react';
 import { createClient } from '@/utils/supabase/client';
-import Link from 'next/link';
 import { ShieldCheck, Users, Building2, FileText, AlertTriangle, CheckCircle2, Lock } from 'lucide-react';
 import { Card, CardHeader, CardContent, Button, Badge, Input, Dialog } from '@/components/ui';
 import { storage } from '@/lib/ai-service';
@@ -59,12 +60,8 @@ export default function AdminPage() {
             database administrators via SQL migration or secure server provisioning.
           </div>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <Link href="/dashboard">
-              <Button variant="primary">Return to Dashboard</Button>
-            </Link>
-            <Link href="/demo">
-              <Button variant="outline">Switch Demo Persona</Button>
-            </Link>
+            <ButtonLink href="/dashboard" variant="primary">Return to Dashboard</ButtonLink>
+            <ButtonLink href="/demo" variant="outline">Switch Demo Persona</ButtonLink>
           </div>
         </Card>
       </div>

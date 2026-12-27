@@ -89,7 +89,7 @@ export default function ImpactPage() {
       totalMeals = 0,
       totalCO2 = 0;
     for (const row of impacts) {
-      if (row.unit && row.unit !== 'kg') continue;
+      if (!(row.quantityKg > 0)) continue;
       totalKg += row.quantityKg;
       totalMeals += row.estimatedMeals;
       totalCO2 += row.estimatedCO2SavedKg;
@@ -126,7 +126,7 @@ export default function ImpactPage() {
         <p className="text-xs text-forest-700">
           {isDemo
             ? 'Demo Mode: These figures are derived from simulated transactions and do not represent verified real-world impact. Meal and CO₂ estimates use standard conversion factors.'
-            : 'This report includes completed rescues visible to your account. Weight, meal and emissions estimates use only deliveries measured in kilograms.'}
+            : 'This report includes completed rescues visible to your account. Weight, meal and emissions estimates include measured kg per unit. Unweighed units carry no weight estimate.'}
         </p>
       </div>
 
@@ -209,10 +209,10 @@ export default function ImpactPage() {
                               {impact.quantity ?? impact.quantityKg} {impact.unit ?? 'kg'}
                             </td>
                             <td className="py-2.5 px-3 text-right text-text">
-                              {impact.unit && impact.unit !== 'kg' ? '—' : impact.estimatedMeals}
+                              {impact.quantityKg <= 0 ? '—' : impact.estimatedMeals}
                             </td>
                             <td className="py-2.5 px-3 text-right text-forest-600">
-                              {impact.unit && impact.unit !== 'kg' ? '—' : impact.estimatedCO2SavedKg + ' kg'}
+                              {impact.quantityKg <= 0 ? '—' : impact.estimatedCO2SavedKg + ' kg'}
                             </td>
                             <td className="py-2.5 px-3 text-text-muted text-xs">
                               {formatDate(impact.completedAt)}

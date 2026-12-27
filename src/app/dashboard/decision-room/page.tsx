@@ -1,7 +1,10 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui';
+
+import { useNow } from '@/lib/hooks';
+
 import { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import {
   Zap,
   Clock,
@@ -15,7 +18,7 @@ import {
   Info,
   Sparkles,
 } from 'lucide-react';
-import { Card, CardContent, Badge, Button, EmptyState, ProgressBar, StatCard } from '@/components/ui';
+import { Card, CardContent, Badge, EmptyState, ProgressBar, StatCard } from '@/components/ui';
 import {
   useCurrentUser,
   useFoodListings,
@@ -35,6 +38,7 @@ export default function DecisionRoomPage() {
   const allListings = useFoodListings();
   const rescues = useRescueRequests();
   const mounted = useMounted();
+  const now = useNow();
   const [priorityExplanation, setPriorityExplanation] = useState<AIPriorityExplanation | null>(null);
 
   const organizations = useOrganizations();
@@ -49,7 +53,7 @@ export default function DecisionRoomPage() {
       (l) => l.status === 'posted' || l.status === 'partially_claimed'
     );
 
-    const ranked = rankListingsByUrgency(activeListings);
+    const ranked = rankListingsByUrgency(activeListings, now);
 
     const activeRescues = new Map<string, (typeof rescues)[number]>();
     for (const rescue of rescues) {
@@ -67,7 +71,7 @@ export default function DecisionRoomPage() {
 
         return { listing, urgency, topMatch, currentRescue, donorOrg };
       });
-  }, [allListings, rescues, recipientOrgs]);
+  }, [allListings, rescues, recipientOrgs, now]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -313,20 +317,16 @@ function DecisionCard({ item, rank, canClaim }: { item: DecisionRoomItem; rank: 
             {/* Action */}
             <div className="flex gap-2">
               {currentRescue ? (
-                <Link href={`/dashboard/rescue/${currentRescue.id}`} className="w-full">
-                  <Button variant="secondary" size="sm" className="w-full">
+                <ButtonLink href={`/dashboard/rescue/${currentRescue.id}`} variant="secondary" size="sm" className="w-full">
                     View Rescue
                     <ArrowRight className="w-3.5 h-3.5" />
-                  </Button>
-                </Link>
+                  </ButtonLink>
               ) : (
                 canClaim && (
-                  <Link href="/dashboard/opportunities" className="w-full">
-                    <Button size="sm" className="w-full">
+                  <ButtonLink href="/dashboard/opportunities" size="sm" className="w-full">
                       Coordinate Rescue
                       <ArrowRight className="w-3.5 h-3.5" />
-                    </Button>
-                  </Link>
+                    </ButtonLink>
                 )
               )}
             </div>

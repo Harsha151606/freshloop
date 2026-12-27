@@ -1,32 +1,9 @@
 import { createClient } from '@/utils/supabase/client';
 import type { AppState, DemoUser, FoodListing, ImpactRecord, Organization, RescueRequest } from './types';
+import { isAppState } from './state-validation';
 import { getState, replaceSnapshot } from './store';
 
-// Only select fields displayed by the dashboard. RLS limits rows before paging.
-const fields = {
-  food_listings:
-    'id,donorId:donor_id,organizationId:organization_id,foodName:food_name,category,quantity,unit,availableQuantity:available_quantity,preparedAt:prepared_at,receivedAt:received_at,expiresAt:expires_at,safePickupDeadline:safe_pickup_deadline,pickupArea:pickup_area,storageRequirement:storage_requirement,allergens,description,status,createdAt:created_at,updatedAt:updated_at',
-  rescue_requests:
-    'id,listingId:listing_id,recipientId:recipient_id,recipientOrgId:recipient_org_id,quantity,status,matchScore:match_score,matchExplanation:match_explanation,acceptedAt:accepted_at,pickupScheduledAt:pickup_scheduled_at,collectedAt:collected_at,deliveredAt:delivered_at,cancelledAt:cancelled_at,cancellationReason:cancellation_reason,volunteerId:volunteer_id,createdAt:created_at,updatedAt:updated_at',
-  organizations:
-    'id,name,type,area,city,categories,storageCapabilities:storage_capabilities,maxCapacityKg:max_capacity_kg,operatingHours:operating_hours,isVerified:is_verified',
-  impact_records:
-    'id,rescueRequestId:rescue_request_id,listingId:listing_id,donorOrgId:donor_org_id,recipientOrgId:recipient_org_id,foodName:food_name,category,quantity,unit,quantityKg:quantity_kg,estimatedMeals:estimated_meals,estimatedCO2SavedKg:estimated_co2_saved_kg,completedAt:completed_at',
-};
-
-async function readRows<T extends { id: string }>(table: keyof typeof fields, signal: AbortSignal) {
-  const rows: T[] = [];
-  const db = createClient();
-  const size = 250;
-  for (;;) {
-    let query = db.from(table).select(fields[table]).order('id').limit(size);
-    if (rows.length) query = query.gt('id', rows[rows.length - 1].id);
-    const { data, error } = await query.abortSignal(signal);
-    if (error || !data) throw new Error('Dashboard data unavailable');
-    rows.push(...(data as unknown as T[]));
-    if (data.length < size) return rows;
-  }
-}
+import { createWorkflowGateway } from './workflow-gateway';
 
 let current: { account: DemoUser; controller?: AbortController } | null = null;
 
@@ -53,20 +30,21 @@ export async function refreshWorkspace(changed?: string) {
   const { account } = current;
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
   try {
+    const { rows } = createWorkflowGateway(createClient());
     const snapshotBefore = getState();
     const loadAll = !changed || !snapshotBefore.isInitialized;
     const [foodListings, rescueRequests, organizations, impactRecords] = await Promise.all([
       loadAll || changed !== 'review_organization'
-        ? readRows<FoodListing>('food_listings', signal)
+        ? rows<FoodListing>('food_listings', signal)
         : snapshotBefore.foodListings,
       loadAll || changed === 'accept_food_listing' || changed === 'advance_rescue'
-        ? readRows<RescueRequest>('rescue_requests', signal)
+        ? rows<RescueRequest>('rescue_requests', signal)
         : snapshotBefore.rescueRequests,
       loadAll || changed === 'review_organization'
-        ? readRows<Organization>('organizations', signal)
+        ? rows<Organization>('organizations', signal)
         : snapshotBefore.organizations,
       loadAll || changed === 'advance_rescue'
-        ? readRows<ImpactRecord>('impact_records', signal)
+        ? rows<ImpactRecord>('impact_records', signal)
         : snapshotBefore.impactRecords,
     ]);
     if (controller.signal.aborted) return;
@@ -90,6 +68,7 @@ export async function refreshWorkspace(changed?: string) {
       isInitialized: true,
       lastUpdated: new Date().toISOString(),
     };
+    if (!isAppState(snapshot)) throw new Error('Invalid workspace data. Refresh to retry.');
     current.controller = undefined;
     replaceSnapshot(snapshot);
   } catch (error) {

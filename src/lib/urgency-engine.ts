@@ -5,11 +5,12 @@
 // based on time remaining, quantity, and safety.
 
 import type { FoodListing, UrgencyScore, UrgencyLevel } from './types';
-import { minutesFromNow, getSafeNow } from './utils';
+import { getSafeNow } from './utils';
+import { claimError } from './food-validation';
 
-export function calculateUrgency(listing: FoodListing): UrgencyScore {
-  const timeToExpiry = minutesFromNow(listing.expiresAt);
-  const timeToPickupDeadline = minutesFromNow(listing.safePickupDeadline);
+export function calculateUrgency(listing: FoodListing, now = getSafeNow()): UrgencyScore {
+  const timeToExpiry = Math.ceil((Date.parse(listing.expiresAt) - now) / 60000);
+  const timeToPickupDeadline = Math.ceil((Date.parse(listing.safePickupDeadline) - now) / 60000);
   const effectiveMinutes = Math.min(timeToExpiry, timeToPickupDeadline);
   const reasons: string[] = [];
 
@@ -44,11 +45,16 @@ export function calculateUrgency(listing: FoodListing): UrgencyScore {
       score: 0,
       level: 'low',
       reasons: [`Listing is ${listing.status} — not available.`],
-      timeRemainingMinutes: effectiveMinutes,
+      timeRemainingMinutes: Number.isFinite(effectiveMinutes) ? effectiveMinutes : 0,
       isEligible: false,
       ineligibilityReason: `This listing has been ${listing.status}.`,
     };
   }
+
+  const invalid = claimError(listing, now);
+  if (invalid) return { listingId: listing.id, score: 0, level: 'low', reasons: [invalid],
+    timeRemainingMinutes: Number.isFinite(effectiveMinutes) ? Math.max(0, effectiveMinutes) : 0,
+    isEligible: false, ineligibilityReason: invalid };
 
   // ── Time factor (0–50 points) ──
   let timeScore: number;
@@ -108,7 +114,7 @@ export function calculateUrgency(listing: FoodListing): UrgencyScore {
   // ── Prepared food bonus (0–10 points) ──
   let preparedBonus = 0;
   if (listing.category === 'prepared_meals' && listing.preparedAt) {
-    const hoursSincePrepared = (getSafeNow() - new Date(listing.preparedAt).getTime()) / 3600000;
+    const hoursSincePrepared = (now - new Date(listing.preparedAt).getTime()) / 3600000;
     if (hoursSincePrepared > 2) {
       preparedBonus = 10;
       reasons.push(`Prepared ${Math.round(hoursSincePrepared)} hours ago — rescue window narrowing.`);
@@ -136,12 +142,12 @@ function getUrgencyLevel(score: number): UrgencyLevel {
 }
 
 export function rankListingsByUrgency(
-  listings: FoodListing[]
+  listings: FoodListing[], now = getSafeNow()
 ): { listing: FoodListing; urgency: UrgencyScore }[] {
   return listings
     .map((listing) => ({
       listing,
-      urgency: calculateUrgency(listing),
+      urgency: calculateUrgency(listing, now),
     }))
     .sort((a, b) => {
       // Eligible first

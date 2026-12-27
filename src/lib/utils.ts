@@ -30,7 +30,7 @@ export function getSafeDate(): Date {
 
 export function minutesFromNow(date: string | Date): number {
   const diff = new Date(date).getTime() - getSafeNow();
-  return Math.round(diff / 60000);
+  return Math.ceil(diff / 60000);
 }
 
 export function hoursFromNow(date: string | Date): number {

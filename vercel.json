@@ -1,0 +1,9 @@
+{
+  "git": {
+    "deploymentEnabled": {
+      "main": false,
+      "qa-local-20261227": false,
+      "stabilize/qa-merge-20261227": false
+    }
+  }
+}

@@ -1,5 +1,7 @@
 'use client';
 
+import { useNow } from '@/lib/hooks';
+
 import { useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -27,6 +29,7 @@ export default function RescueDetailsPage() {
   const params = useParams();
   const { user } = useCurrentUser();
   const mounted = useMounted();
+  const now = useNow();
   const operation = useOperation();
   const allRescues = useRescueRequests();
   const allListings = useFoodListings();
@@ -138,7 +141,7 @@ export default function RescueDetailsPage() {
   const isDelivered = rescue.status === 'delivered';
   const canCancel = allowed('cancelled');
   const candidate = nextStatus();
-  const hold = demoEnabled ? null : pickupHold(listing, rescue, recipientOrg);
+  const hold = demoEnabled ? null : pickupHold(listing, rescue, recipientOrg, now);
   const next = candidate && !hold && allowed(candidate) ? candidate : null;
 
   return (

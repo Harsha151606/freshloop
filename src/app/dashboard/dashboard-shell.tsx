@@ -1,5 +1,7 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui';
+
 import { useEffect, useState, useMemo } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
@@ -21,9 +23,10 @@ import {
   Sparkles,
   RefreshCw,
 } from 'lucide-react';
-import { DemoBanner, Button } from '@/components/ui';
+import { DemoBanner } from '@/components/ui';
 import { useAuth } from '@/lib/auth-context';
-import { useOrganizations } from '@/lib/hooks';
+import * as Dialog from '@radix-ui/react-dialog';
+import { useOrganizations, usePersistenceWarning } from '@/lib/hooks';
 import { isAuthorizedForRoute } from '@/lib/auth-validation';
 
 interface NavItem {
@@ -50,6 +53,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const organizations = useOrganizations();
+  const warning = usePersistenceWarning();
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 64rem)');
+    const closeOnDesktop = () => { if (desktop.matches) setSidebarOpen(false); };
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => desktop.removeEventListener('change', closeOnDesktop);
+  }, []);
   const org = useMemo(
     () => organizations.find((item) => item.id === user?.organizationId),
     [organizations, user?.organizationId]
@@ -85,36 +95,33 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen bg-bg">
       {isDemo && <DemoBanner />}
 
-      {/* Mobile header */}
-      <div className="lg:hidden sticky top-0 z-30 bg-white border-b border-border-subtle px-4 h-14 flex items-center justify-between">
-        <button
-          onClick={() => setSidebarOpen(true)}
-          className="p-2 text-text-secondary hover:text-text cursor-pointer"
-          aria-label="Open menu"
-        >
-          <Menu className="w-5 h-5" />
-        </button>
-        <Link href="/dashboard" className="flex items-center gap-2">
-          <div className="w-7 h-7 bg-forest-600 rounded-[var(--radius-sm)] flex items-center justify-center">
-            <Leaf className="w-4 h-4 text-white" />
+      <Dialog.Root open={sidebarOpen} onOpenChange={setSidebarOpen}>
+        <div className="lg:hidden sticky top-0 z-30 bg-white border-b border-border-subtle px-4 h-14 flex items-center justify-between">
+          <Dialog.Trigger asChild>
+          <button type="button"
+            className="p-2 text-text-secondary hover:text-text cursor-pointer"
+            aria-label="Open menu"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          </Dialog.Trigger>
+          <Link href="/dashboard" className="flex items-center gap-2">
+            <div className="w-7 h-7 bg-forest-600 rounded-[var(--radius-sm)] flex items-center justify-center">
+              <Leaf className="w-4 h-4 text-white" />
+            </div>
+            <span className="text-sm font-bold text-text">
+              Fresh<span className="text-forest-600">Loop</span>
+            </span>
+          </Link>
+          <div className="w-8 h-8 bg-forest-100 rounded-full flex items-center justify-center text-xs font-semibold text-forest-700">
+            {user.avatarInitials}
           </div>
-          <span className="text-sm font-bold text-text">
-            Fresh<span className="text-forest-600">Loop</span>
-          </span>
-        </Link>
-        <div className="w-8 h-8 bg-forest-100 rounded-full flex items-center justify-center text-xs font-semibold text-forest-700">
-          {user.avatarInitials}
         </div>
-      </div>
 
-      {/* Mobile sidebar overlay */}
-      {sidebarOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <div
-            className="fixed inset-0 bg-black/30 backdrop-blur-xs transition-opacity"
-            onClick={() => setSidebarOpen(false)}
-          />
-          <div className="fixed inset-y-0 left-0 w-64 bg-[#f5f7f6] shadow-xl z-50 flex flex-col">
+        <Dialog.Portal>
+          <Dialog.Overlay onClick={() => setSidebarOpen(false)} className="fixed inset-0 z-40 bg-black/30 backdrop-blur-xs lg:hidden" />
+          <Dialog.Content aria-describedby={undefined} className="fixed inset-y-0 left-0 z-50 flex w-64 max-w-full flex-col bg-[#f5f7f6] shadow-xl lg:hidden">
+            <Dialog.Title className="sr-only">Dashboard navigation</Dialog.Title>
             <SidebarContent
               user={user}
               isDemo={isDemo}
@@ -124,9 +131,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               onLogout={handleLogout}
               onClose={() => setSidebarOpen(false)}
             />
-          </div>
-        </div>
-      )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       {/* Desktop layout */}
       <div className="flex">
@@ -145,6 +152,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {/* Main content */}
         <main className="flex-1 lg:pl-64 min-h-[calc(100vh-3.5rem)]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            {warning && <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900" role="alert">{warning}</p>}
             {!isAuthorized ? (
               <div className="max-w-lg mx-auto py-16 text-center">
                 <div className="w-14 h-14 bg-amber-50 rounded-full flex items-center justify-center mx-auto mb-4 text-amber-600 border border-amber-200">
@@ -156,13 +164,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   have permission to access this section.
                 </p>
                 <div className="flex gap-3 justify-center">
-                  <Link href="/dashboard">
-                    <Button variant="primary">Go to Dashboard</Button>
-                  </Link>
+                  <ButtonLink href="/dashboard" variant="primary">Go to Dashboard</ButtonLink>
                   {isDemo && (
-                    <Link href="/demo">
-                      <Button variant="outline">Change Demo Role</Button>
-                    </Link>
+                    <ButtonLink href="/demo" variant="outline">Change Demo Role</ButtonLink>
                   )}
                 </div>
               </div>
@@ -203,7 +207,7 @@ function SidebarContent({
     <div className="flex flex-col h-full">
       {/* Logo */}
       <div className="h-16 px-5 flex items-center justify-between border-b border-border-subtle shrink-0">
-        <Link href="/dashboard" className="flex items-center gap-2.5">
+        <Link href="/dashboard" onClick={onClose} className="flex items-center gap-2.5">
           <div className="w-8 h-8 bg-forest-600 rounded-[var(--radius-sm)] flex items-center justify-center">
             <Leaf className="w-4 h-4 text-white" />
           </div>
@@ -213,7 +217,7 @@ function SidebarContent({
           </span>
         </Link>
         {onClose && (
-          <button onClick={onClose} className="p-1 text-text-muted hover:text-text lg:hidden cursor-pointer">
+          <button type="button" aria-label="Close menu" onClick={onClose} className="p-1 text-text-muted hover:text-text lg:hidden cursor-pointer">
             <X className="w-5 h-5" />
           </button>
         )}
@@ -256,6 +260,7 @@ function SidebarContent({
             <Link
               key={item.href}
               href={item.href}
+              aria-current={isActive ? 'page' : undefined}
               prefetch={false}
               onClick={onClose}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-[var(--radius-md)] text-sm font-medium transition-colors ${
@@ -286,7 +291,7 @@ function SidebarContent({
       <div className="px-3 py-3 border-t border-border-subtle shrink-0 space-y-1">
         {isDemo ? (
           <Link
-            href="/demo"
+            href="/demo" onClick={onClose}
             className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-forest-600 hover:bg-forest-50 rounded-[var(--radius-md)] transition-colors"
           >
             <Sparkles className="w-4 h-4" />
@@ -295,7 +300,7 @@ function SidebarContent({
         ) : null}
 
         <button
-          onClick={onLogout}
+          onClick={() => { onClose?.(); onLogout(); }}
           className="flex items-center gap-3 px-3 py-2.5 rounded-[var(--radius-md)] text-sm font-medium text-text-secondary hover:bg-red-50 hover:text-red-600 transition-colors w-full cursor-pointer"
         >
           <LogOut className="w-4.5 h-4.5" />

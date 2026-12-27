@@ -1,9 +1,12 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui';
+
+import { useNow } from '@/lib/hooks';
+
 import { PagedList } from '@/components/paged-list';
 
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
 import { demoEnabled } from '@/utils/supabase/config';
 import { pickupHold } from '@/lib/pickup';
 import { Truck, Package, MapPin, Clock, ArrowRight, CheckCircle2 } from 'lucide-react';
@@ -18,6 +21,7 @@ export default function VolunteerPage() {
   const rescues = useRescueRequests();
   const allListings = useFoodListings();
   const mounted = useMounted();
+  const now = useNow();
   const operation = useOperation();
   const [confirmAction, setConfirmAction] = useState<{
     rescueId: string;
@@ -33,11 +37,11 @@ export default function VolunteerPage() {
         const listing = byId.get(rescue.listingId);
         const donorOrg = listing ? getOrganization(listing.organizationId) : undefined;
         const recipientOrg = getOrganization(rescue.recipientOrgId);
-        const hold = listing && !demoEnabled ? pickupHold(listing, rescue, recipientOrg) : null;
+        const hold = listing && !demoEnabled ? pickupHold(listing, rescue, recipientOrg, now) : null;
         return { rescue, listing, donorOrg, recipientOrg, hold };
       })
       .filter((item) => item.listing);
-  }, [rescues, allListings]);
+  }, [rescues, allListings, now]);
 
   const needsPickup = activeRescues.filter((r) => r.rescue.status === 'accepted');
   const inProgress = activeRescues.filter(
@@ -187,11 +191,9 @@ export default function VolunteerPage() {
                             </div>
                           </div>
                           <div className="flex gap-2 shrink-0">
-                            <Link href={`/dashboard/rescue/${rescue.id}`}>
-                              <Button variant="outline" size="sm">
+                            <ButtonLink href={`/dashboard/rescue/${rescue.id}`} variant="outline" size="sm">
                                 Details
-                              </Button>
-                            </Link>
+                              </ButtonLink>
                             {hold && <span className="text-xs text-amber-800">{hold}</span>}
                             <Button
                               disabled={Boolean(hold)}

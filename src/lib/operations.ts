@@ -2,15 +2,18 @@ import { useRef, useState } from 'react';
 import { createClient } from '@/utils/supabase/client';
 import { demoEnabled } from '@/utils/supabase/config';
 import { addFoodListing, createRescueRequest, updateRescueStatus } from './store';
+import { createWorkflowGateway } from './workflow-gateway';
 import { refreshWorkspace } from './live-data';
 
 type Result = { error?: string; committed?: boolean };
 type Post = Parameters<typeof addFoodListing>[0];
 type Claim = Parameters<typeof createRescueRequest>[0];
 
-async function write(name: string, args: Record<string, unknown>): Promise<Result> {
-  const { error } = await createClient().rpc(name, args);
-  if (error) {
+async function write(name: string, operation: () => Promise<void>): Promise<Result> {
+  try {
+    await operation();
+  } catch (cause) {
+    const error = cause as {code?: string};
     if (error.code === '23505') return { error: 'This rescue is already active.' };
     if (error.code === '42501')
       return {
@@ -33,19 +36,7 @@ export async function publishListing(food: Post): Promise<Result> {
     addFoodListing(food);
     return {};
   }
-  return write('post_listing', {
-    p_food_name: food.foodName,
-    p_category: food.category,
-    p_quantity: food.quantity,
-    p_unit: food.unit,
-    p_prepared_at: food.preparedAt,
-    p_expires_at: food.expiresAt,
-    p_deadline: food.safePickupDeadline,
-    p_area: food.pickupArea,
-    p_storage: food.storageRequirement,
-    p_allergens: food.allergens,
-    p_description: food.description,
-  });
+  return write('post_listing', () => createWorkflowGateway(createClient()).postListing(food));
 }
 
 export async function claimListing(input: Claim): Promise<Result> {
@@ -53,7 +44,7 @@ export async function claimListing(input: Claim): Promise<Result> {
     const result = createRescueRequest(input);
     return 'error' in result ? result : {};
   }
-  return write('accept_food_listing', { p_listing_id: input.listingId, p_quantity: input.quantity });
+  return write('accept_food_listing', () => createWorkflowGateway(createClient()).claim(input));
 }
 
 export async function advanceRescue(...args: Parameters<typeof updateRescueStatus>): Promise<Result> {
@@ -61,11 +52,7 @@ export async function advanceRescue(...args: Parameters<typeof updateRescueStatu
   if (demoEnabled) {
     return updateRescueStatus(...args) ? {} : { error: 'This rescue cannot be updated.' };
   }
-  return write('advance_rescue', {
-    p_id: id,
-    p_status: status,
-    p_reason: details?.cancellationReason ?? null,
-  });
+  return write('advance_rescue', () => createWorkflowGateway(createClient()).transition(id, status, details));
 }
 
 export function useOperation() {
@@ -98,12 +85,15 @@ export function useOperation() {
 
 export async function reviewOrganization(id: string, verified: boolean, form: FormData): Promise<Result> {
   if (demoEnabled) return { error: 'Organization reviews require a live administrator account.' };
-  return write('review_organization', {
-    p_org: id,
-    p_verified: verified,
-    p_capacity: Number(form.get('capacity')),
-    p_storage: form.getAll('storage'),
-    p_area: form.get('area'),
-    p_city: form.get('city'),
+  return write('review_organization', async () => {
+    const { error } = await createClient().rpc('review_organization', {
+      p_org: id,
+      p_verified: verified,
+      p_capacity: Number(form.get('capacity')),
+      p_storage: form.getAll('storage'),
+      p_area: form.get('area'),
+      p_city: form.get('city'),
+    });
+    if (error) throw error;
   });
 }

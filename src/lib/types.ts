@@ -63,6 +63,8 @@ export interface FoodListing {
   category: FoodCategory;
   quantity: number;
   unit: string;
+  /** Measured kilograms for one non-kg unit; never inferred from a count. */
+  weightPerUnitKg?: number;
   availableQuantity: number;
   preparedAt: string | null;
   receivedAt: string | null;

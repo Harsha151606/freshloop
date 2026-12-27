@@ -1,6 +1,8 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { cn } from '@/lib/utils';
 
 // ── Badge ──────────────────────────────────────
@@ -39,36 +41,45 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   size?: 'sm' | 'md' | 'lg';
 }
 
+type ButtonStyle = Pick<ButtonProps, 'variant' | 'size' | 'className'>;
+
+function buttonClasses({ variant = 'primary', size = 'md', className }: ButtonStyle) {
+  const variants: Record<string, string> = {
+    primary:
+      'bg-forest-600 text-white hover:bg-forest-700 active:bg-forest-800 shadow-sm',
+    secondary:
+      'bg-ivory-100 text-forest-700 hover:bg-ivory-200 border border-border',
+    ghost: 'text-text-secondary hover:bg-ivory-100 hover:text-forest-700',
+    destructive:
+      'bg-red-50 text-red-700 hover:bg-red-100 border border-red-200',
+    outline:
+      'border border-border bg-white text-text hover:bg-ivory-50',
+  };
+
+  const sizes: Record<string, string> = {
+    sm: 'h-8 px-3 text-sm gap-1.5',
+    md: 'h-10 px-4 text-sm gap-2',
+    lg: 'h-12 px-6 text-base gap-2.5',
+  };
+  return cn(
+    'inline-flex items-center justify-center rounded-[var(--radius-md)] font-medium transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer',
+    variants[variant],
+    sizes[size],
+    className
+  );
+}
+
+export function ButtonLink({ variant, size, className, ...props }: React.ComponentProps<typeof Link> & ButtonStyle) {
+  return <Link {...props} className={buttonClasses({ variant, size, className })} />;
+}
+
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = 'primary', size = 'md', disabled, ...props }, ref) => {
-    const variants: Record<string, string> = {
-      primary:
-        'bg-forest-600 text-white hover:bg-forest-700 active:bg-forest-800 shadow-sm',
-      secondary:
-        'bg-ivory-100 text-forest-700 hover:bg-ivory-200 border border-border',
-      ghost: 'text-text-secondary hover:bg-ivory-100 hover:text-forest-700',
-      destructive:
-        'bg-red-50 text-red-700 hover:bg-red-100 border border-red-200',
-      outline:
-        'border border-border bg-white text-text hover:bg-ivory-50',
-    };
-
-    const sizes: Record<string, string> = {
-      sm: 'h-8 px-3 text-sm gap-1.5',
-      md: 'h-10 px-4 text-sm gap-2',
-      lg: 'h-12 px-6 text-base gap-2.5',
-    };
-
     return (
       <button
         ref={ref}
         disabled={disabled}
-        className={cn(
-          'inline-flex items-center justify-center rounded-[var(--radius-md)] font-medium transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer',
-          variants[variant],
-          sizes[size],
-          className
-        )}
+        className={buttonClasses({ variant, size, className })}
         {...props}
       />
     );
@@ -122,7 +133,8 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
   ({ className, label, error, hint, id, ...props }, ref) => {
-    const inputId = id || label?.toLowerCase().replace(/\s+/g, '-');
+    const generatedId = React.useId();
+    const inputId = id || generatedId;
     return (
       <div className="space-y-1.5">
         {label && (
@@ -133,6 +145,8 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         <input
           ref={ref}
           id={inputId}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `${inputId}-error` : undefined}
           className={cn(
             'flex h-10 w-full rounded-[var(--radius-md)] border bg-white px-3 py-2 text-sm transition-colors',
             'placeholder:text-text-muted',
@@ -142,7 +156,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           )}
           {...props}
         />
-        {error && <p className="text-xs text-red-600">{error}</p>}
+        {error && <p id={`${inputId}-error`} role="alert" className="text-xs text-red-600">{error}</p>}
         {hint && !error && <p className="text-xs text-text-muted">{hint}</p>}
       </div>
     );
@@ -159,7 +173,8 @@ interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
   ({ className, label, error, id, ...props }, ref) => {
-    const textareaId = id || label?.toLowerCase().replace(/\s+/g, '-');
+    const generatedId = React.useId();
+    const textareaId = id || generatedId;
     return (
       <div className="space-y-1.5">
         {label && (
@@ -170,6 +185,8 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
         <textarea
           ref={ref}
           id={textareaId}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `${textareaId}-error` : undefined}
           className={cn(
             'flex w-full rounded-[var(--radius-md)] border bg-white px-3 py-2 text-sm transition-colors min-h-[80px]',
             'placeholder:text-text-muted',
@@ -179,7 +196,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
           )}
           {...props}
         />
-        {error && <p className="text-xs text-red-600">{error}</p>}
+        {error && <p id={`${textareaId}-error`} role="alert" className="text-xs text-red-600">{error}</p>}
       </div>
     );
   }
@@ -197,7 +214,8 @@ interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
 
 export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
   ({ className, label, error, options, placeholder, id, ...props }, ref) => {
-    const selectId = id || label?.toLowerCase().replace(/\s+/g, '-');
+    const generatedId = React.useId();
+    const selectId = id || generatedId;
     return (
       <div className="space-y-1.5">
         {label && (
@@ -208,6 +226,8 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         <select
           ref={ref}
           id={selectId}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `${selectId}-error` : undefined}
           className={cn(
             'flex h-10 w-full rounded-[var(--radius-md)] border bg-white px-3 py-2 text-sm transition-colors',
             'focus:outline-none focus:ring-2 focus:ring-forest-400 focus:border-forest-400',
@@ -227,7 +247,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
             </option>
           ))}
         </select>
-        {error && <p className="text-xs text-red-600">{error}</p>}
+        {error && <p id={`${selectId}-error`} role="alert" className="text-xs text-red-600">{error}</p>}
       </div>
     );
   }
@@ -245,52 +265,20 @@ interface DialogProps {
 }
 
 export function Dialog({ open, onClose, title, children, footer }: DialogProps) {
-  React.useEffect(() => {
-    if (open) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [open]);
-
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-sm"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="relative bg-white rounded-[var(--radius-xl)] shadow-lg w-full max-w-lg max-h-[85vh] overflow-auto animate-fade-in"
-      >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle">
-          <h2 className="text-lg font-semibold text-text">{title}</h2>
-          <button
-            onClick={onClose}
-            className="text-text-muted hover:text-text transition-colors rounded-full p-1 cursor-pointer"
-            aria-label="Close dialog"
-          >
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-              <path d="M15 5L5 15M5 5l10 10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
-        <div className="px-6 py-4">{children}</div>
-        {footer && (
-          <div className="px-6 py-3 border-t border-border-subtle flex justify-end gap-3">
-            {footer}
+    <DialogPrimitive.Root open={open} onOpenChange={value => {if (!value) onClose();}}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm" />
+        <DialogPrimitive.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 bg-white rounded-[var(--radius-xl)] shadow-lg w-[calc(100%-2rem)] max-w-lg max-h-[85vh] overflow-auto animate-fade-in">
+          <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle">
+            <DialogPrimitive.Title className="text-lg font-semibold text-text">{title}</DialogPrimitive.Title>
+            <DialogPrimitive.Close aria-label="Close dialog" className="p-2 rounded-full focus-visible:outline-2">×</DialogPrimitive.Close>
           </div>
-        )}
-      </div>
-    </div>
+          <div className="px-6 py-4">{children}</div>
+          {footer && <div className="px-6 py-3 border-t border-border-subtle flex justify-end gap-3">{footer}</div>}
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 
@@ -327,9 +315,9 @@ export function LoadingSpinner({ className }: { className?: string }) {
 // ── Progress bar ───────────────────────────────
 
 export function ProgressBar({ value, max = 100, className }: { value: number; max?: number; className?: string }) {
-  const pct = Math.min((value / max) * 100, 100);
+  const pct = Number.isFinite(value) && Number.isFinite(max) && max > 0 ? Math.max(0, Math.min((value / max) * 100, 100)) : 0;
   return (
-    <div className={cn('h-2 w-full bg-ivory-200 rounded-full overflow-hidden', className)}>
+    <div role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className={cn('h-2 w-full bg-ivory-200 rounded-full overflow-hidden', className)}>
       <div
         className="h-full bg-forest-500 rounded-full transition-all duration-500"
         style={{ width: `${pct}%` }}

@@ -1,5 +1,7 @@
 'use client';
 
+import { useNow } from '@/lib/hooks';
+
 import { PagedList } from '@/components/paged-list';
 
 import { useMemo } from 'react';
@@ -32,6 +34,7 @@ import {
   useRescueRequests,
 } from '@/lib/hooks';
 import { calculateUrgency } from '@/lib/urgency-engine';
+import { claimError } from '@/lib/food-validation';
 import { categoryLabel, formatTimeRemaining, minutesFromNow, statusLabel } from '@/lib/utils';
 import type { FoodListing } from '@/lib/types';
 
@@ -53,6 +56,7 @@ const metricTones = {
 export default function DashboardPage() {
   const { user } = useCurrentUser();
   const mounted = useMounted();
+  const now = useNow();
   const allListings = useFoodListings();
   const rescues = useRescueRequests();
   const impacts = useImpactRecords();
@@ -75,15 +79,13 @@ export default function DashboardPage() {
   const ownListings = allListings.filter((listing) => listing.donorId === user.id);
   const activeNetworkListings = allListings.filter(
     (listing) =>
-      (listing.status === 'posted' || listing.status === 'partially_claimed') &&
-      minutesFromNow(listing.safePickupDeadline) > 0
+      !claimError(listing, now)
   );
   const inventoryListings = isDonor ? ownListings : activeNetworkListings;
   const activeInventory = isDonor
     ? inventoryListings.filter(
         (listing) =>
-          (listing.status === 'posted' || listing.status === 'partially_claimed') &&
-          minutesFromNow(listing.safePickupDeadline) > 0
+          !claimError(listing, now)
       )
     : activeNetworkListings;
 
@@ -626,7 +628,7 @@ export default function DashboardPage() {
       <p className="px-1 text-xs leading-5 text-slate-500">
         {user.isDemo
           ? 'Demo workspace: records shown here are local sample data for evaluation.'
-          : 'Impact indicators are estimates based on completed rescues. Weight-based indicators count deliveries recorded in kilograms.'}
+          : 'Impact indicators are estimates based on completed rescues. Weight totals include units with a measured weight.'}
       </p>
     </div>
   );

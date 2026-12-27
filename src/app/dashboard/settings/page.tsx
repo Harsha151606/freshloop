@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { RotateCcw, AlertTriangle, User, Building2, Info, CheckCircle2, Sparkles } from 'lucide-react';
 import { Card, CardHeader, CardContent, Button, Badge, Dialog } from '@/components/ui';
-import { useCurrentUser, useMounted } from '@/lib/hooks';
+import { useCurrentUser, useMounted, usePersistenceWarning } from '@/lib/hooks';
 import { useAuth } from '@/lib/auth-context';
 import { getOrganization, resetDemo } from '@/lib/store';
 import { orgTypeLabel } from '@/lib/utils';
@@ -13,6 +13,7 @@ export default function SettingsPage() {
   const { user } = useCurrentUser();
   const { isDemo } = useAuth();
   const mounted = useMounted();
+  const warning = usePersistenceWarning();
   const router = useRouter();
   const [resetDialog, setResetDialog] = useState(false);
   const [resetComplete, setResetComplete] = useState(false);
@@ -22,7 +23,7 @@ export default function SettingsPage() {
   const org = getOrganization(user.organizationId);
 
   const handleReset = () => {
-    resetDemo();
+    if (!resetDemo()) return;
     setResetComplete(true);
     setTimeout(() => {
       router.push('/demo');
@@ -165,6 +166,7 @@ export default function SettingsPage() {
               )
             }
           >
+            {warning && <p role="alert" className="mb-2 text-sm text-red-800">{warning}</p>}
             {resetComplete ? (
               <div className="text-center py-4">
                 <CheckCircle2 className="w-12 h-12 text-forest-500 mx-auto mb-3" />

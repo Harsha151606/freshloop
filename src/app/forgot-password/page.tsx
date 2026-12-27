@@ -1,5 +1,7 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui';
+
 import { useState } from 'react';
 import Link from 'next/link';
 import { Leaf, ArrowLeft, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
@@ -77,11 +79,9 @@ export default function ForgotPasswordPage() {
                 click the link in the email to set a new password.
               </p>
               <div className="pt-4">
-                <Link href="/login">
-                  <Button variant="primary" className="w-full">
+                <ButtonLink href="/login" variant="primary" className="w-full">
                     Return to Login
-                  </Button>
-                </Link>
+                  </ButtonLink>
               </div>
             </div>
           ) : (

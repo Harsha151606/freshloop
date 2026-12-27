@@ -6,15 +6,15 @@ FreshLoop coordinates surplus food donations, recipient claims, pickup assignmen
 
 See the [security review](SECURITY-REVIEW.md) for the latest changes and release checks.
 
-See [staging results and repeatable checks](STAGING.md) for the local browser suite and read-only staging checks. Environment files stay local. Apply all five migrations before pointing the live app at a database.
+See [staging results and repeatable checks](STAGING.md) for the local browser suite and read-only staging checks. Environment files stay local. Apply the six migrations in filename order on a test copy before switching to this version. The last migration adds measured unit weights. The first five migrations are unchanged.
 
 ## Run locally with registration and login
 
 Use Node.js 24. From the project folder, install both sets of dependencies once.
 
 ```sh
-npm ci
-npm ci --prefix e2e
+npm ci --no-audit --no-fund
+npm ci --prefix e2e --no-audit --no-fund
 ```
 
 Start the app and its local Supabase services with `npm run dev:local`. The first start downloads the local services and applies the database migrations. The default runtime is native. For a local Docker engine, use `FRESHLOOP_TEST_RUNTIME=docker npm run dev:local` and use the same runtime when stopping.
@@ -30,7 +30,7 @@ Press Ctrl+C to stop the app. Run `npm run dev:stop` to stop the database and in
 Use Node.js 24 and npm. With no Supabase variables set, run the following commands from this directory.
 
 ```sh
-npm ci
+npm ci --no-audit --no-fund
 npm run dev
 ```
 
@@ -44,18 +44,31 @@ Open [the demo selector](http://localhost:3000/demo) or [start directly as a don
 
 Live records come from PostgreSQL. The browser keeps an in-memory snapshot of rows visible to the signed-in account. The dashboard reloads changed tables after a write, refreshes on refocus after 30 seconds, and includes a manual refresh control. Database transactions make the final decision when another user has already claimed the food.
 
+## QA and measured quantities
+
+Enter the measured kilograms per unit when posting packs, pieces, portions or litres. A CSV draft can include a `weight_per_unit_kg` column. The server checks the weight and recipient capacity. Unweighed historical deliveries remain in the rescue count without contributing to mass totals.
+
+The sandbox uses `freshloop-sandbox-v2` in browser storage. If the data cannot be read or saved, the dashboard warns you. Recovery preserves invalid records under the same key with `:invalid-backup` appended. Live accounts use the server and do not share the sandbox state.
+
 ## Check a release
 
 ```sh
 npm run typecheck
 npm run lint
 npm test
-npm audit --audit-level=high
+npm run test:db
+npm ls --all
 npm run build
 npm run smoke
 ```
 
 The smoke command starts and stops a loopback server on port 3737. Use a live-mode build with the public placeholders from [the CI workflow](.github/workflows/quality.yml) for this check. No server secret is needed. The database test creates an in-memory PostgreSQL instance using PGlite, applies all migrations, and exercises the policies under simulated Supabase roles.
+
+### Local browser test
+
+Use a clean shell with both Supabase variables unset and Chrome installed. Install the e2e dependencies first. Run `NEXT_PUBLIC_DEMO_MODE=true npm run build` followed by `NEXT_PUBLIC_DEMO_MODE=true npm run smoke:demo`. Chrome connects only to the local app. The test checks mobile focus, CSV review, measured weight, reservation, delivery and the impact dashboard.
+
+GitHub Actions runs the account-mode smoke checks and the isolated Chrome demo separately. Dependency checks inspect the installed tree locally. CI skips online advisory requests. Automatic Vercel deployment from main is disabled in `vercel.json` to keep this merge separate from the database rollout. Review that setting after validating the sixth migration in staging.
 
 ## Code map
 

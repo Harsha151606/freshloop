@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createClient } from '@/utils/supabase/client';
 import { demoEnabled } from '@/utils/supabase/config';
 import { closeWorkspace, openWorkspace, refreshWorkspace } from './live-data';
-import { getCurrentUser, setCurrentUser } from './store';
+import { getCurrentUser, setCurrentUser, subscribe } from './store';
 import { accountAction } from './account-client';
 import type { UserRole } from './types';
 
@@ -43,14 +43,17 @@ export function AuthProvider({ profile, children }: { profile: AuthUser | null; 
   useEffect(() => {
     let active = true;
     if (demoEnabled) {
-      const demo = getCurrentUser();
-      queueMicrotask(() => {
+      const syncDemo = () => {
         if (!active) return;
+        const demo = getCurrentUser();
         setUser(demo ? { ...demo, fullName: demo.name, isDemo: true } : null);
         setLoading(false);
-      });
+      };
+      const unsubscribe = subscribe(syncDemo);
+      queueMicrotask(syncDemo);
       return () => {
         active = false;
+        unsubscribe();
       };
     }
     if (!profile) return;

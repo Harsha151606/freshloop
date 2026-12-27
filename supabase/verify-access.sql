@@ -7,7 +7,7 @@ with app(schema_name, table_name) as (
 ), relations as (
   select a.*, to_regclass(format('%I.%I',schema_name,table_name)) as rel from app a
 ), operations(name) as (
-  values ('post_listing'),('accept_food_listing'),('advance_rescue'),
+  values ('post_listing'),('post_measured_listing'),('accept_food_listing'),('advance_rescue'),
     ('review_organization'),('consume_ai_quota')
 ), api as (
   select p.* from pg_proc p join pg_namespace n on p.pronamespace=n.oid

@@ -1,9 +1,12 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui';
+
+import { useNow, usePersistenceWarning } from '@/lib/hooks';
+
 import { PagedList } from '@/components/paged-list';
 
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
 import {
   Package,
   Clock,
@@ -19,6 +22,7 @@ import { useCurrentUser, useFoodListings, useRescueRequests, useMounted } from '
 import { getOrganization } from '@/lib/store';
 import { claimListing, useOperation } from '@/lib/operations';
 import { categories } from '@/lib/ai-service';
+import { quantityInKg } from '@/lib/food-validation';
 import { calculateUrgency } from '@/lib/urgency-engine';
 import { scoreRecipient } from '@/lib/matching-engine';
 import { formatTimeRemaining, categoryLabel, storageLabel, minutesFromNow } from '@/lib/utils';
@@ -29,6 +33,8 @@ export default function OpportunitiesPage() {
   const allListings = useFoodListings();
   const rescues = useRescueRequests();
   const mounted = useMounted();
+  const now = useNow();
+  const warning = usePersistenceWarning();
   const operation = useOperation();
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [acceptDialog, setAcceptDialog] = useState<{
@@ -45,13 +51,13 @@ export default function OpportunitiesPage() {
       .filter((l) => l.status === 'posted' || l.status === 'partially_claimed')
       .filter((l) => categoryFilter === 'all' || l.category === categoryFilter)
       .map((listing) => {
-        const urgency = calculateUrgency(listing);
+        const urgency = calculateUrgency(listing, now);
         const myMatch = recipientOrg ? scoreRecipient(listing, recipientOrg) : undefined;
         return { listing, urgency, match: myMatch };
       })
       .filter((item) => item.urgency.isEligible)
       .sort((a, b) => b.urgency.score - a.urgency.score);
-  }, [allListings, recipientOrg, categoryFilter]);
+  }, [allListings, recipientOrg, categoryFilter, now]);
 
   const myClaims = useMemo(
     () =>
@@ -84,9 +90,7 @@ export default function OpportunitiesPage() {
 
     if (
       recipientOrg &&
-      !user.isDemo &&
-      acceptDialog.listing.unit === 'kg' &&
-      qty > recipientOrg.maxCapacityKg
+      (quantityInKg(acceptDialog.listing, qty) ?? Infinity) > recipientOrg.maxCapacityKg
     ) {
       setAcceptError('Your verified capacity is ' + recipientOrg.maxCapacityKg + ' kg.');
       return;
@@ -96,6 +100,10 @@ export default function OpportunitiesPage() {
       ? scoreRecipient({ ...acceptDialog.listing, availableQuantity: qty }, recipientOrg)
       : null;
 
+    if (match && !match.isEligible) {
+      setAcceptError(match.ineligibilityReason || 'This listing cannot be claimed.');
+      return;
+    }
     const saved = await operation.run(() =>
       claimListing({
         listingId: acceptDialog.listing.id,
@@ -244,12 +252,10 @@ export default function OpportunitiesPage() {
                         {/* Actions */}
                         <div className="shrink-0 flex flex-col items-end gap-2">
                           {existingRescue ? (
-                            <Link href={`/dashboard/rescue/${existingRescue.id}`}>
-                              <Button variant="secondary" size="sm">
+                            <ButtonLink href={`/dashboard/rescue/${existingRescue.id}`} variant="secondary" size="sm">
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                                 View Rescue
-                              </Button>
-                            </Link>
+                              </ButtonLink>
                           ) : (
                             <Button
                               size="sm"
@@ -304,6 +310,7 @@ export default function OpportunitiesPage() {
           )
         }
       >
+        {warning && <p role="alert" className="text-sm text-amber-900">{warning}</p>}
         {acceptSuccess ? (
           <div className="text-center py-4">
             <CheckCircle2 className="w-12 h-12 text-forest-500 mx-auto mb-3" />

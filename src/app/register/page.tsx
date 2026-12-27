@@ -1,5 +1,7 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui';
+
 import { useState } from 'react';
 import Link from 'next/link';
 
@@ -105,17 +107,13 @@ export default function RegisterPage() {
               <strong className="text-text">{registeredEmail}</strong>. Already registered? Sign in instead.
             </p>
             <div className="space-y-3">
-              <Link href="/login">
-                <Button variant="primary" className="w-full">
+              <ButtonLink href="/login" variant="primary" className="w-full">
                   Go to Login
-                </Button>
-              </Link>
+                </ButtonLink>
               {demoEnabled && (
-                <Link href="/demo">
-                  <Button variant="ghost" className="w-full text-xs text-text-muted">
+                <ButtonLink href="/demo" variant="ghost" className="w-full text-xs text-text-muted">
                     Or explore Demo Mode meanwhile
-                  </Button>
-                </Link>
+                  </ButtonLink>
               )}
             </div>
           </Card>
@@ -382,11 +380,9 @@ export default function RegisterPage() {
                     available.
                   </div>
                 </div>
-                <Link href="/demo">
-                  <Button size="sm" variant="secondary" className="text-xs whitespace-nowrap">
+                <ButtonLink href="/demo" size="sm" variant="secondary" className="text-xs whitespace-nowrap">
                     Explore Demo
-                  </Button>
-                </Link>
+                  </ButtonLink>
               </div>
             </div>
           )}

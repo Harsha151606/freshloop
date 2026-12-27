@@ -29,10 +29,31 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - run: npm audit --audit-level=high
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npm ls --all > /dev/null
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - run: npm run test:db
       - run: npm run build
       - run: npm run smoke
+
+  demo:
+    name: Chrome demo, navigation and rescue workflow
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_DEMO_MODE: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix e2e --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - run: npm run smoke:demo

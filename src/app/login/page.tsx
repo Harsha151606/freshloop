@@ -1,5 +1,7 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui';
+
 import { useState } from 'react';
 import Link from 'next/link';
 
@@ -153,11 +155,9 @@ export default function LoginPage() {
                     mode.
                   </div>
                 </div>
-                <Link href="/demo">
-                  <Button size="sm" variant="secondary" className="text-xs whitespace-nowrap">
+                <ButtonLink href="/demo" size="sm" variant="secondary" className="text-xs whitespace-nowrap">
                     Explore Demo
-                  </Button>
-                </Link>
+                  </ButtonLink>
               </div>
             </div>
           )}

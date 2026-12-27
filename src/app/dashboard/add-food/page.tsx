@@ -1,14 +1,17 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui';
+
 import { useState } from 'react';
 import { extractFoodListingsFromCSV, type Extraction } from '@/lib/ai-service';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Upload, AlertCircle, CheckCircle2, Info } from 'lucide-react';
 import Link from 'next/link';
 import { Card, CardHeader, CardContent, Button, Input, Textarea, Select, Dialog } from '@/components/ui';
-import { useCurrentUser, useMounted } from '@/lib/hooks';
+import { useCurrentUser, useMounted, usePersistenceWarning } from '@/lib/hooks';
 import { getOrganization } from '@/lib/store';
 import { publishListing, useOperation } from '@/lib/operations';
+import { quantityInKg, validTimestamp } from '@/lib/food-validation';
 import type { FoodCategory, StorageRequirement } from '@/lib/types';
 
 const categoryOptions = [
@@ -42,6 +45,7 @@ interface FormState {
   category: FoodCategory;
   quantity: string;
   unit: string;
+  weightPerUnitKg: string;
   preparedAt: string;
   expiresAt: string;
   safePickupDeadline: string;
@@ -57,6 +61,7 @@ interface FormErrors {
 
 export default function AddFoodPage() {
   const { user } = useCurrentUser();
+  const warning = usePersistenceWarning();
   const mounted = useMounted();
   const operation = useOperation();
   const router = useRouter();
@@ -73,6 +78,7 @@ export default function AddFoodPage() {
     category: 'prepared_meals',
     quantity: '',
     unit: 'kg',
+    weightPerUnitKg: '',
     preparedAt: '',
     expiresAt: '',
     safePickupDeadline: '',
@@ -101,6 +107,7 @@ export default function AddFoodPage() {
       category: item.category ?? 'other',
       quantity: String(item.quantity ?? ''),
       unit: item.unit ?? '',
+      weightPerUnitKg: String(item.weightPerUnitKg ?? ''),
       preparedAt: '',
       expiresAt: '',
       safePickupDeadline: '',
@@ -151,6 +158,14 @@ export default function AddFoodPage() {
     ) {
       newErrors.allergens = 'Enter up to 20 allergens, each at most 64 characters.';
     }
+    if (form.unit && form.unit !== 'kg' && quantityInKg({
+      unit: form.unit, weightPerUnitKg: Number(form.weightPerUnitKg)
+    }, Number(form.quantity)) === null) {
+      newErrors.weightPerUnitKg = 'Enter the measured weight in kg per unit, up to six decimal places.';
+    }
+    for (const field of ['preparedAt', 'expiresAt', 'safePickupDeadline'] as const) {
+      if (form[field] && !validTimestamp(form[field])) newErrors[field] = 'Choose a valid calendar date and time.';
+    }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -168,6 +183,7 @@ export default function AddFoodPage() {
         category: form.category,
         quantity: parseFloat(form.quantity),
         unit: form.unit,
+        weightPerUnitKg: form.unit === 'kg' ? 1 : Number(form.weightPerUnitKg),
         preparedAt: form.preparedAt ? new Date(form.preparedAt).toISOString() : null,
         receivedAt: null,
         expiresAt: new Date(form.expiresAt).toISOString(),
@@ -206,7 +222,7 @@ export default function AddFoodPage() {
         <div className="fixed inset-0 z-50 bg-white/80 flex items-center justify-center">
           <div className="text-center animate-fade-in">
             <CheckCircle2 className="w-16 h-16 text-forest-500 mx-auto mb-4" />
-            <h2 className="text-xl font-bold text-text">Listing Added Successfully!</h2>
+            <h2 className="text-xl font-bold text-text">{warning ? 'Listing added only in this tab' : 'Listing Added Successfully!'}</h2>
             <p className="text-sm text-text-secondary mt-2">Redirecting to dashboard...</p>
           </div>
         </div>
@@ -289,6 +305,12 @@ export default function AddFoodPage() {
                 onChange={(e) => updateField('unit', e.target.value)}
               />
             </div>
+            {form.unit && form.unit !== 'kg' && (
+              <Input label="Measured kg per unit" type="number" min="0.000001"
+                step="0.000001" required value={form.weightPerUnitKg}
+                onChange={(e) => updateField('weightPerUnitKg', e.target.value)}
+                error={errors.weightPerUnitKg} />
+            )}
             <Textarea
               label="Description"
               placeholder="Describe the food, packaging, and any other details..."
@@ -360,11 +382,9 @@ export default function AddFoodPage() {
         </div>
 
         <div className="flex justify-end gap-3">
-          <Link href="/dashboard">
-            <Button variant="outline" type="button">
+          <ButtonLink href="/dashboard" variant="outline">
               Cancel
-            </Button>
-          </Link>
+            </ButtonLink>
           {operation.error && (
             <p role="alert" className="text-red-700">
               {operation.error}
